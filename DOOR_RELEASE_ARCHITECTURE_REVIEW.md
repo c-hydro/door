@@ -35,6 +35,39 @@ exceptions, and source rewrites. It should be mined selectively, not merged whol
 it adds roughly 6,600 lines, has no new tests beyond the existing seven factory tests,
 and still inherits several packaging and import problems.
 
+The `architecture_restructure` branch now provides a deliberately stabilised starting
+point for the contract work. This did not attempt to harden every transport or source.
+It made the shared base behaviour predictable, added characterisation tests, and removed
+execution-stopping/import-time hazards that would otherwise obscure the redesign. The
+next step is a contract-design decision, not source-by-source repair.
+
+## Current status after minimal stabilisation
+
+The following pre-architecture work is complete on `architecture_restructure`:
+
+- downloader defaults and caller-supplied option mappings no longer leak mutable state;
+- runtime time ranges reject empty, string, and non-datetime sequences explicitly;
+- per-item tags and timestep overrides no longer leak between writes or mutate source
+  mappings, and payloads close after failed writes;
+- existing d3tools `BoundingBox` and `Dataset` objects are retained, supported
+  configuration forms are validated, and caller mappings are copied;
+- product and variable catalogue metadata is copied into instance state, with invalid
+  selections rejected before existing valid state is changed;
+- temporary-directory ownership and cleanup are deterministic in shared and
+  per-timestep modes, including when processing raises;
+- destination completeness cannot be falsely restored by a later variable/tile after a
+  required output case is missing;
+- the IMERG module no longer runs a private historical filesystem scan during import;
+- the live ICON `breakpoint()` was removed and a package-wide regression test rejects
+  runtime debugger calls; and
+- the VIIRS/MODIS optional-GDAL annotation no longer contains an undefined name or force
+  an import-time GDAL dependency.
+
+The active suite now has **117 passing tests**. A focused Ruff undefined-name audit
+(`F821`, `F822`, and `F823`) passes, `git diff --check` passes, and `import door` still
+registers the same 20 source keys. This is a stable design baseline, not evidence that
+the registered sources are release-ready.
+
 ## Scope and evidence
 
 This review examined:
@@ -52,7 +85,7 @@ provider costs, and would mutate remote/local operational state. Findings about 
 provider availability therefore remain code-level findings until contract tests and
 credentialed smoke tests are added.
 
-Checks performed against the current `patch` checkout:
+Checks performed during the initial review against the former `patch` checkout:
 
 - `/home/luca/Documents/CIMA_code/workspace_env/.venv/bin/python -m pytest tests -q`:
   **7 passed**;
@@ -63,6 +96,10 @@ Checks performed against the current `patch` checkout:
 - current implementation size: about 5,348 Python lines; active tests: 114 lines;
 - `git diff --check`: **passed** after adding this review.
 
+Those figures are retained as the initial baseline. The current stabilization results
+are recorded in the preceding section; they supersede the original seven-test figure
+but do not supersede the provider and packaging findings that have not yet been tested.
+
 The environment reports installed d3tools metadata as 2.4.0 because it is an editable
 installation with stale distribution metadata, while the checked-out d3tools source is
 tagged 3.0.0. DOOR's declared constraint `d3tools>=2.3.0,<3.0.0` would reject the real
@@ -72,15 +109,16 @@ tagged 3.0.0. DOOR's declared constraint `d3tools>=2.3.0,<3.0.0` would reject th
 
 ### The histories are separate products
 
-`origin/main` and `patch` have no Git merge base. Their symmetric history counts are
-95 legacy-only commits and 421 new-line-only commits. This is not a conventional
-`main`/feature relationship.
+`origin/main` and the replacement-history development line have no Git merge base.
+Their symmetric history counts are 95 legacy-only commits and 421 new-line-only
+commits. This is not a conventional `main`/feature relationship.
 
 - `origin/main` remains the legacy script collection and is the remote default branch.
 - `main_new` is no longer the tip of active development; it is 168 commits behind
   local `dev` (with four commits on its side of the comparison).
 - `dev` is the integration branch for the packaged 2.x rewrite.
-- `patch` is one commit ahead of `dev` and is the current checkout.
+- `architecture_restructure` is the current contract-redesign branch, based on the
+  replacement history after the initial `patch` review.
 - `feature/workflow-downloaders` diverges from the active line with a large forecast
   and generic-raster prototype.
 
@@ -140,17 +178,20 @@ and `ecmwf-opendata`.
 
 That registry should not be interpreted as a supported-products list:
 
-- there are active tests only for factory argument handling;
+- active tests now cover the downloader factory and shared option, time, bounds,
+  destination, write-lifecycle, temporary-directory, catalogue-selection, output-
+  completeness, import-safety, and debugger-safety behaviour;
 - no source has an active mocked download/decode/write contract test;
-- `ICON` contains a `breakpoint()` in its execution path and bypasses the base write
-  contract;
+- `ICON` no longer contains a live `breakpoint()`, but it still bypasses the base write
+  contract and retains unsafe/external-tool processing that has not been certified;
 - `JAXA`/GSMaP calls `FTPDownloader.__init__` with incompatible arguments and cannot be
   instantiated as written;
-- `IMERGDownloader` exists but has no `source`, is not imported into the registry, and
-  contains module-level operational code scanning dates and private absolute paths;
+- `IMERGDownloader` exists but has no `source` and is not imported into the registry; its
+  module-level private filesystem scan has been removed, but the adapter remains
+  incomplete and experimental;
 - the CLMS workflow example names a source removed from the registry;
-- MODIS/VIIRS has a Ruff-confirmed undefined `gdal` annotation/reference and requires
-  GDAL although GDAL is not represented in package metadata;
+- MODIS/VIIRS no longer has the undefined optional-GDAL annotation, but it still requires
+  GDAL at execution time and GDAL is not represented or isolated in package metadata;
 - the current forecast implementations do not share the normal downloader contract.
 
 Legacy `origin/main` advertises additional observations (IMERG, SMAP, SCaMPR), forecasts
@@ -189,24 +230,33 @@ with an actionable message, not when `door` is imported.
 
 ### P0: the base contract is underspecified and internally inconsistent
 
-Examples from `base_downloaders.py`:
+The stabilization work resolved several concrete defects in `base_downloaders.py`:
 
-- `_get_data_ts` is declared with two operational arguments but invoked with three;
-- `ICON` and `IMERG` implement the two-argument signature and override `get_data`;
-- `get_data` indexes `timesteps[0]` without handling an empty range;
-- any `Sequence`, including strings, is accepted as a time sequence;
-- `check_options(None)` returns the class-level default dictionary by reference;
-- supplied option dictionaries are mutated and unknown options are silently deleted;
-- invalid variables are silently ignored by the base `set_variables`;
-- yielded tag dictionaries are mutated with `pop('timestep')`;
+- `_get_data_ts` now declares the three arguments used by the base loop;
+- empty timestep results no longer reach `timesteps[0]`;
+- string, empty, and mixed-type time sequences are rejected;
+- option, product, and variable metadata is isolated from class and caller state;
+- invalid products and variables fail before partially changing instance state;
+- yielded tags are copied and item-local timestep overrides do not leak; and
+- bounds, destinations, temporary storage, payload closure, and output completeness now
+  have focused tests.
+
+The architectural inconsistencies that remain are:
+
+- `ICON` and `IMERG` retain bespoke `get_data` paths and incompatible source method
+  signatures;
+- unknown options are still warned and ignored rather than governed by a final schema
+  policy;
 - download methods mix `None`, booleans, generators, lists, and exceptions for outcomes;
 - “missing remotely”, “temporary provider failure”, “bad credentials”, “invalid data”,
   and “programming error” are frequently collapsed into the same result;
 - source constructors sometimes perform authentication and live network connections,
   which makes configuration parsing and workflow construction have side effects.
 
-Required outcome: one documented contract that can be tested without d3tools. A useful
-shape is:
+Required outcome: one documented provider contract that is independent of d3tools'
+workflow execution machinery, while deliberately reusing d3tools public time, spatial,
+dataset, and file-I/O tools. It is not a goal for DOOR to be dependency-free from
+d3tools. A useful working shape is:
 
 ```python
 request = DownloadRequest(time=..., bounds=..., variables=..., product=...)
@@ -218,20 +268,19 @@ Each `DataItem` should carry data, valid time, optional issue time/lead/member, 
 tile, preliminary/final status, source provenance, and quality metadata. Fetching should
 not decide how the item is persisted.
 
-### P0: active tests do not test downloader behaviour
+### P0: source and contract coverage remains insufficient
 
-Seven tests cover only `from_options()`. They do not test:
+The active suite has grown from seven factory tests to 117 tests. It now exercises the
+shared stabilization behaviour listed above, but it still does not test:
 
-- option copying and validation;
 - registry completeness/lazy imports;
-- time selection;
 - missing-data policy;
 - HTTP/FTP/API retries and timeouts;
 - credential lookup;
 - decode, crop, scale, nodata, aggregation, or forecast decumulation;
-- d3tools writes and tags;
+- end-to-end d3tools persistence rather than isolated write lifecycle behaviour;
 - example configuration construction;
-- any source adapter;
+- provider download/decode behaviour for any source adapter;
 - installation from a wheel.
 
 Required outcome before stable release:
@@ -255,7 +304,8 @@ The following must be corrected before treating the affected paths as stable:
 - tar extraction is not protected against unsafe member paths;
 - VIIRS metadata uses `eval()` for values that can be parsed safely;
 - HSAF uses interpolated `os.system()` commands;
-- ICON uses `shell=True` command construction and contains a live `breakpoint()`;
+- ICON still uses `shell=True` command construction; its live `breakpoint()` has been
+  removed;
 - CMR explicitly disables TLS certificate and hostname verification;
 - CMR retries as many as 100 times without a bounded backoff and has page-processing
   logic that appears to skip a response page when the pagination header is absent;
@@ -551,25 +601,74 @@ never in source files, examples, logs, or test artifacts.
 4. Treat forecast support as a later experimental milestone, not a day-one blocker.
 5. Freeze additions until the common contract and test harness exist.
 
-### Phase 1: make a releasable core
+### Phase 1A: minimal pre-architecture stabilisation — complete
+
+The completed work is recorded in **Current status after minimal stabilisation**. It was
+intentionally limited to shared-state isolation, input validation, write and temporary
+resource lifecycle, completeness, import safety, and execution-stopping hazards.
+Transport hardening and source-specific fixes were deferred because implementing them
+inside the old abstraction would create throwaway work.
+
+### Phase 1B: decide and implement the new core contract
+
+Before writing the abstraction, agree the unresolved decisions in **Next contract-design
+gate**. Then implement the smallest coherent request/item/result and typed-error model,
+using d3tools' public time and spatial concepts. Add contract tests before migrating a
+provider.
+
+### Phase 1C: make the new core releasable
 
 1. Repair package metadata, README, versioning, license classifiers, and d3tools 3 range.
 2. Split mandatory dependencies from source extras and implement lazy registration.
-3. Define request/item/result and typed error contracts.
-4. Make constructors side-effect free; connect/authenticate inside explicit operations.
-5. Implement safe shared transport, retry, atomic download, credential, archive, and
+3. Make constructors side-effect free; connect/authenticate inside explicit operations.
+4. Implement safe shared transport, retry, atomic download, credential, archive, and
    subprocess utilities.
-6. Add CI, clean-wheel tests, Ruff configuration, and unit/contract tests.
-7. Add explicit public exports and compatibility aliases with deprecation policy.
+5. Add CI, clean-wheel tests, Ruff configuration, and unit/contract tests.
+6. Add explicit public exports and compatibility aliases with deprecation policy.
 
 ### Phase 2: d3tools 3 integration
 
-1. Implement the thin workflow/persistence layer inside DOOR.
+1. Implement the thin workflow/persistence layer inside DOOR after the core result
+   contract is established; it should consume the same source results as Python callers.
 2. Test all stable JSON examples with object construction and a mocked execution.
 3. Define completeness and `get_last_ts()` semantics for variables, tiles, preliminary
    states, and aggregation variants.
 4. Document standalone and workflow usage from the same source adapter.
 5. Add migration documentation from legacy scripts and current 2.x JSON files.
+
+### Next contract-design gate
+
+`DownloadRequest`, `DataItem`, and `DownloadResult` are working concepts, not yet an
+approved API. The next implementation must not begin until these questions are decided:
+
+1. Is `fetch()` one request per source timestep/run, or may a request span a complete
+   range and return many temporal items?
+2. Does `fetch()` return a materialised `DownloadResult`, an iterator/stream of
+   `DataItem`s, or a result that can expose both without duplicating downloads?
+3. Which identity belongs directly on `DataItem` (valid time, issue time, lead, member,
+   variable, tile, product, preliminary/final state), and which source-specific values
+   belong in metadata?
+4. How are “not published”, “outside source coverage”, “temporarily unavailable”, and
+   “success with no spatial data” represented: result events, item status, or typed
+   exceptions?
+5. Which failures are always exceptions (invalid configuration, authentication,
+   transport exhaustion, decode failure, programming defects), and may partial success
+   coexist with errors in one result?
+6. Who owns payload closure and temporary backing files when a `DataItem` contains a
+   lazy xarray object or an iterator outlives `fetch()`?
+7. Is persistence a function/adapter consuming results, a downloader method such as
+   `write()`, or both? How are persistence failures reported without contaminating the
+   provider result?
+8. How does the existing `get_data()`/JSON workflow API act as a compatibility layer
+   during migration, and which current behaviours are intentionally deprecated?
+9. What minimum `SourceCapabilities` information is required for validation and workflow
+   construction without importing or contacting the provider?
+10. Should forecast fields be optional on the same `DataItem`, or should monitoring and
+    forecast items share a smaller base with explicit specialised types?
+
+The design should be proven first with synthetic adapters and contract tests, then with
+one simple monitoring source. Deep repairs to all current sources should not precede
+this gate.
 
 ### Phase 3: migrate the stable monitoring cohort
 
@@ -619,6 +718,17 @@ A release candidate should not be called stable until all are true:
 
 ## Agreed maintainer decisions
 
+- Minimal pre-architecture stabilisation is complete. The new core contract comes before
+  deep transport hardening or source-by-source migration.
+- DOOR's Python API is not intended to be independent of d3tools. It should reuse
+  d3tools' public time, spatial, dataset, and file-I/O tools while keeping provider logic
+  independent of d3tools workflow execution and JSON internals.
+- `DownloadRequest`, `DataItem`, and `DownloadResult` describe the intended separation,
+  but their exact cardinality, lifecycle, error, and persistence semantics remain to be
+  decided before implementation.
+- The same provider implementation must serve direct Python callers and the d3tools
+  workflow-facing compatibility layer; parallel download implementations are not
+  acceptable.
 - The legacy branch may remain available in parallel until useful sources are migrated.
 - The agreed monitoring/reanalysis cohort is sufficient for the first stable release;
   inherited forecast and nowcast sources are not day-one requirements.
@@ -645,13 +755,14 @@ Treat the next work as product consolidation, not another round of adding downlo
 The fastest path to a trustworthy release is:
 
 1. formalise the branch/product transition;
-2. create a small provider contract built on d3tools' public time and spatial tools;
-3. isolate provider extras and remove import/constructor side effects;
-4. establish CI and source contract tests;
-5. certify a limited monitoring cohort;
-6. expose standalone `fetch()` and d3tools-backed persistence through the same code;
-7. ship forecasts experimentally with explicit dual-time metadata;
-8. develop true dual-time catalogue support in d3tools as a separate, tested evolution.
+2. settle the open request/item/result, lifecycle, error, and persistence decisions;
+3. create a small provider contract built on d3tools' public time and spatial tools;
+4. expose direct Python fetching and d3tools-backed persistence through that same core;
+5. isolate provider extras and remove remaining import/constructor side effects;
+6. establish CI and source contract tests;
+7. certify a limited monitoring cohort;
+8. ship forecasts experimentally with explicit dual-time metadata;
+9. develop true dual-time catalogue support in d3tools as a separate, tested evolution.
 
 That sequence preserves the considerable source work already done while preventing the
 forecast problem from distorting the stable monitoring API or forcing d3tools to pretend
