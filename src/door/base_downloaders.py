@@ -150,13 +150,39 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
                  space_bounds:  Optional[sp.BoundingBox] = None,
                  destination: Optional[Dataset|dict|str] = None,
                  options:  Optional[dict] = None) -> None:
-        """
-        Get data from this downloader and saves it to a file
+        """Download and persist data for a time range and spatial extent.
+
+        Args:
+            time_range: A d3tools time range or a non-empty sequence of datetimes.
+                Datetime sequences are copied, sorted, and converted to a `TimeRange`
+                spanning their earliest and latest values.
+            space_bounds: Bounds for the requested data. `None` reuses bounds already
+                configured on the downloader.
+            destination: d3tools dataset or dataset configuration receiving downloaded
+                data. `None` reuses an already configured destination.
+            options: Runtime downloader option overrides.
+
+        Raises:
+            TypeError: If `time_range` is neither a `TimeRange` nor a sequence composed
+                entirely of datetimes.
+            ValueError: If a datetime sequence is empty or required bounds or destination
+                configuration is unavailable.
+
+        Note:
+            A valid range that produces no source timesteps is logged and skipped without
+            writing output.
         """
         # get options and check them against the default options
         time_range = self._check_get_data_args(time_range, space_bounds, destination, options)
 
         timesteps = self._get_timesteps(time_range)
+        if not timesteps:
+            self.log.warning(
+                "No timesteps found from %s to %s; no data will be downloaded",
+                time_range.start,
+                time_range.end,
+            )
+            return
 
         self.log.info(f"Getting data from {time_range.start:%Y-%m-%d} to {time_range.end:%Y-%m-%d} ({len(timesteps)}{timesteps[0].unit}) and space bounds {self.bounds.bbox}")
 
@@ -172,8 +198,10 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
                              time_range: ts.TimeRange|Sequence[dt.datetime],
                              space_bounds:  Optional[sp.BoundingBox] = None,
                              destination: Optional[Dataset|dict|str] = None,
-                             options:  Optional[dict] = None) -> tuple[ts.TimeRange, sp.BoundingBox, Dataset]:
-        
+                             options:  Optional[dict] = None) -> ts.TimeRange:
+        """Validate runtime arguments and return a normalised time range."""
+        time_range = self._normalize_time_range(time_range)
+
         # get options and check them against the default options
         if options is not None: 
             self.set_options(options)
@@ -190,13 +218,26 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
         if not hasattr(self, 'destination'):
             raise ValueError('No destination specified')
         
-        # get the timesteps to download
-        if isinstance(time_range, Sequence):
-            time_range = list(time_range)
-            time_range.sort()
-            time_range = ts.TimeRange(time_range[0], time_range[-1])
-        
         return time_range
+
+    @staticmethod
+    def _normalize_time_range(
+        time_range: ts.TimeRange | Sequence[dt.datetime],
+    ) -> ts.TimeRange:
+        """Convert supported time inputs to a d3tools time range."""
+        if isinstance(time_range, ts.TimeRange):
+            return time_range
+        if isinstance(time_range, (str, bytes)) or not isinstance(time_range, Sequence):
+            raise TypeError(
+                "'time_range' must be a TimeRange or a non-empty sequence of datetimes"
+            )
+        if not time_range:
+            raise ValueError("'time_range' sequence cannot be empty")
+        if not all(isinstance(value, dt.datetime) for value in time_range):
+            raise TypeError("'time_range' sequence must contain only datetimes")
+
+        ordered_times = sorted(time_range)
+        return ts.TimeRange(ordered_times[0], ordered_times[-1])
         
     def _loop_timesteps_and_save_data(self, timesteps: list[ts.TimeStep]) -> None:
         # download the data, either in a single temp folder or in separate temp folders (one per timestep)
@@ -234,10 +275,21 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
             self.log.info(msg0 + msg1 + msg2)
 
     @abstractmethod
-    def _get_data_ts(self, time_range: ts.TimeStep, space_bounds: sp.BoundingBox) -> Iterable[tuple[xr.DataArray, dict]]:
-        """
-        Get data from this downloader as xr.Dataset.
-        The return structure is a list of tuples, where each tuple contains the data and a dictionary of tags related to that data.
+    def _get_data_ts(
+        self,
+        timestep: ts.TimeStep,
+        space_bounds: sp.BoundingBox,
+        tmp_path: str,
+    ) -> Iterable[tuple[xr.DataArray, dict]]:
+        """Retrieve data for one timestep.
+
+        Args:
+            timestep: Source timestep to retrieve.
+            space_bounds: Requested spatial extent.
+            tmp_path: Temporary directory available for downloads and processing.
+
+        Yields:
+            Pairs containing an xarray data object and destination tags.
         """
         raise NotImplementedError
 
