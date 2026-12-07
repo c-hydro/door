@@ -36,6 +36,24 @@ class _ItemDownloader(DOORDownloader):
         return self.items
 
 
+class _CatalogDownloader(_TimeDownloader):
+    """Downloader with product and variable metadata for selection tests."""
+
+    available_products = {
+        "first": {"metadata": {"values": []}, "frequency": "daily"},
+        "second": {"metadata": {"values": ["second"]}, "frequency": "monthly"},
+    }
+    available_variables = {
+        "first": {
+            "rain": {"source_name": "precipitation", "attributes": {}},
+            "temperature": {"source_name": "temperature", "attributes": {}},
+        },
+        "second": {
+            "wind": {"source_name": "wind", "attributes": {}},
+        },
+    }
+
+
 class _Payload:
     """Closable payload used to verify the write lifecycle."""
 
@@ -219,6 +237,86 @@ class TestDoorDownloaderDestinationConfiguration:
 
         with pytest.raises(TypeError, match="must be a d3tools Dataset"):
             downloader.set_destination(object())
+
+
+class TestDoorDownloaderCatalogueSelection:
+    """Test product and variable validation and catalogue isolation."""
+
+    def test_product_is_normalized_and_metadata_is_copied(self):
+        downloader = _CatalogDownloader()
+
+        downloader.set_product("FIRST")
+        downloader.metadata["values"].append("runtime")
+
+        assert downloader.product == "first"
+        assert downloader.frequency == "daily"
+        assert _CatalogDownloader.available_products["first"]["metadata"] == {
+            "values": []
+        }
+
+    def test_invalid_product_does_not_replace_existing_state(self):
+        downloader = _CatalogDownloader()
+        downloader.set_product("first")
+
+        with pytest.raises(ValueError, match="Product missing not available"):
+            downloader.set_product("missing")
+
+        assert downloader.product == "first"
+        assert downloader.frequency == "daily"
+
+    def test_product_must_be_a_string(self):
+        downloader = _CatalogDownloader()
+
+        with pytest.raises(TypeError, match="must be a string"):
+            downloader.set_product(1)
+
+    def test_none_selects_independent_copies_of_all_product_variables(self):
+        downloader = _CatalogDownloader()
+        downloader.set_product("first")
+
+        downloader.set_variables(None)
+        downloader.variables["rain"]["attributes"]["units"] = "mm"
+
+        assert list(downloader.variables) == ["rain", "temperature"]
+        assert _CatalogDownloader.available_variables["first"]["rain"] == {
+            "source_name": "precipitation",
+            "attributes": {},
+        }
+
+    @pytest.mark.parametrize("variables", ["rain", ["rain"], ("rain",)])
+    def test_supported_variable_input_forms_are_normalized(self, variables):
+        downloader = _CatalogDownloader()
+        downloader.set_product("first")
+
+        downloader.set_variables(variables)
+
+        assert list(downloader.variables) == ["rain"]
+
+    def test_unavailable_variable_is_rejected_without_replacing_state(self):
+        downloader = _CatalogDownloader()
+        downloader.set_product("first")
+        downloader.set_variables("rain")
+
+        with pytest.raises(ValueError, match="Variables not available: missing"):
+            downloader.set_variables(["temperature", "missing"])
+
+        assert list(downloader.variables) == ["rain"]
+
+    @pytest.mark.parametrize("variables", [[], (), 1, {"rain"}, b"rain"])
+    def test_invalid_variable_collections_are_rejected(self, variables):
+        downloader = _CatalogDownloader()
+        downloader.set_product("first")
+
+        error = ValueError if variables in ([], ()) else TypeError
+        with pytest.raises(error):
+            downloader.set_variables(variables)
+
+    def test_variable_collection_must_contain_only_strings(self):
+        downloader = _CatalogDownloader()
+        downloader.set_product("first")
+
+        with pytest.raises(TypeError, match="contain only strings"):
+            downloader.set_variables(["rain", 1])
 
 
 class TestDoorDownloaderTimeRangeValidation:

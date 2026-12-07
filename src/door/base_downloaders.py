@@ -470,24 +470,96 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
             self.set_variables(variables)
 
     def set_product(self, product: str) -> None:
-        self.product = product.lower()
-        if self.product not in self.available_products:
-            raise ValueError(f'Product {product} not available. Choose one of {self.available_products.keys()}')
-        for key in self.available_products[self.product]:
-            setattr(self, key, self.available_products[self.product][key])
+        """Select a product and apply an independent copy of its metadata.
 
-    def set_variables(self, variables: list|str|None) -> None:
+        Args:
+            product: Product name. Matching is case-insensitive.
+
+        Raises:
+            TypeError: If `product` is not a string.
+            ValueError: If the product is not present in `available_products`.
+
+        Note:
+            Validation happens before instance state is changed. Product metadata is
+            copied so runtime changes cannot mutate the class-level catalogue.
+        """
+        if not isinstance(product, str):
+            raise TypeError("'product' must be a string")
+
+        normalized_product = product.lower()
+        if normalized_product not in self.available_products:
+            available = ", ".join(self.available_products)
+            raise ValueError(
+                f"Product {product} not available. Choose one of: {available}"
+            )
+
+        product_options = {
+            key: self._copy_option_value(value)
+            for key, value in self.available_products[normalized_product].items()
+        }
+        self.product = normalized_product
+        for key, value in product_options.items():
+            setattr(self, key, value)
+
+    def set_variables(self, variables: Sequence[str] | str | None) -> None:
+        """Select variables from the active product catalogue.
+
+        Args:
+            variables: Variable name, sequence of names, or `None` to select every
+                available variable.
+
+        Raises:
+            TypeError: If `variables` is not a string, a sequence of strings, or
+                `None`.
+            ValueError: If the selection is empty or contains unavailable variables.
+
+        Note:
+            Selected metadata is copied so runtime changes cannot mutate
+            `available_variables`.
+        """
         available_variables = self.available_variables
         if hasattr(self, 'product') and self.product in available_variables:
             available_variables = available_variables[self.product]
-        self.variables = {}
+
         if variables is None:
-            variables = available_variables.keys()
+            requested_variables = list(available_variables)
         elif isinstance(variables, str):
-            variables = [variables]
-        for var in variables:
-            if var in available_variables:
-                self.variables[var] = available_variables[var] if isinstance(available_variables, dict) else var
+            requested_variables = [variables]
+        elif isinstance(variables, Sequence) and not isinstance(variables, bytes):
+            requested_variables = list(variables)
+        else:
+            raise TypeError(
+                "'variables' must be a string, a sequence of strings, or None"
+            )
+
+        if not requested_variables:
+            raise ValueError("'variables' cannot be empty")
+        if not all(isinstance(variable, str) for variable in requested_variables):
+            raise TypeError("'variables' must contain only strings")
+
+        invalid_variables = [
+            variable
+            for variable in requested_variables
+            if variable not in available_variables
+        ]
+        if invalid_variables:
+            invalid = ", ".join(invalid_variables)
+            available = ", ".join(available_variables)
+            raise ValueError(
+                f"Variables not available: {invalid}. Choose from: {available}"
+            )
+
+        if isinstance(available_variables, Mapping):
+            selected_variables = {
+                variable: self._copy_option_value(available_variables[variable])
+                for variable in requested_variables
+            }
+        else:
+            selected_variables = {
+                variable: variable for variable in requested_variables
+            }
+
+        self.variables = selected_variables
 
     def get_last_ts(self, **kwargs) -> tuple[ts.TimeStep]:
         """
