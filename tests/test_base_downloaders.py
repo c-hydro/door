@@ -96,11 +96,31 @@ class _Destination:
         return f"output/{timestep}/{tags.get('variable', 'data')}"
 
 
+class _CatalogueDestination:
+    """Destination returning configured last timesteps by output case."""
+
+    def __init__(self, outputs, tile_names=None):
+        self.outputs = outputs
+        self.tile_names = tile_names
+        self.calls = []
+
+    def get_last_ts(self, **case):
+        self.calls.append(case)
+        key = (case["variable"], case["tile"], case["agg_method"])
+        return self.outputs.get(key)
+
+
 def _configured_downloader(downloader_class=_TimeDownloader):
     downloader = downloader_class()
     downloader.bounds = SimpleNamespace(bbox=(0.0, 0.0, 1.0, 1.0))
     downloader.destination = object()
     return downloader
+
+
+def _day(day):
+    """Build one d3tools daily timestep for completeness tests."""
+    date = dt.datetime(2024, 1, day)
+    return ts.TimeRange(date, date).days[0]
 
 
 class TestDoorDownloaderSpatialConfiguration:
@@ -375,6 +395,80 @@ class TestDoorDownloaderTemporaryDirectories:
         path, existed_during_call = downloader.paths[0]
         assert existed_during_call is True
         assert not os.path.exists(path)
+
+
+class TestDoorDownloaderOutputCompleteness:
+    """Test destination completeness across variables and tiles."""
+
+    def test_last_output_is_earliest_complete_case(self, monkeypatch):
+        downloader = _TimeDownloader()
+        downloader.variables = {"rain": {}, "temperature": {}}
+        downloader.destination = _CatalogueDestination(
+            {
+                ("rain", "west", "__agg_method__"): _day(4),
+                ("rain", "east", "__agg_method__"): _day(3),
+                ("temperature", "west", "__agg_method__"): _day(2),
+                ("temperature", "east", "__agg_method__"): _day(3),
+            },
+            tile_names=["west", "east"],
+        )
+        published = _day(5)
+        monkeypatch.setattr(
+            downloader,
+            "get_last_published_ts",
+            lambda **kwargs: published,
+        )
+
+        last_input, last_output = downloader.get_last_ts(product="daily")
+
+        assert last_input is published
+        assert last_output == _day(2)
+        assert all(call["product"] == "daily" for call in downloader.destination.calls)
+
+    def test_missing_case_makes_destination_incomplete(self, monkeypatch):
+        downloader = _TimeDownloader()
+        downloader.variables = {"rain": {}, "temperature": {}}
+        downloader.destination = _CatalogueDestination(
+            {
+                ("rain", "west", "__agg_method__"): _day(4),
+                ("rain", "east", "__agg_method__"): _day(3),
+                ("temperature", "east", "__agg_method__"): _day(4),
+            },
+            tile_names=["west", "east"],
+        )
+        published = _day(5)
+        monkeypatch.setattr(
+            downloader,
+            "get_last_published_ts",
+            lambda **kwargs: published,
+        )
+
+        last_input, last_output = downloader.get_last_ts()
+
+        assert last_input is published
+        assert last_output is None
+        assert [call["variable"] for call in downloader.destination.calls] == [
+            "rain",
+            "rain",
+            "temperature",
+        ]
+
+    def test_unconfigured_tiles_are_treated_as_one_output_case(self, monkeypatch):
+        downloader = _TimeDownloader()
+        downloader.destination = _CatalogueDestination(
+            {("__var__", "__tile__", "__agg_method__"): _day(3)}
+        )
+        published = _day(4)
+        monkeypatch.setattr(
+            downloader,
+            "get_last_published_ts",
+            lambda **kwargs: published,
+        )
+
+        last_input, last_output = downloader.get_last_ts()
+
+        assert last_input is published
+        assert last_output == _day(3)
 
 
 class TestDoorDownloaderTimeRangeValidation:

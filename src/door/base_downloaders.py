@@ -566,9 +566,21 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
 
         self.variables = selected_variables
 
-    def get_last_ts(self, **kwargs) -> tuple[ts.TimeStep]:
-        """
-        Get the last timestep available in the destination and the last timestep available in the downloader.
+    def get_last_ts(
+        self,
+        **kwargs,
+    ) -> tuple[ts.TimeStep | ts.TimeRange, ts.TimeStep | None]:
+        """Return source availability and complete destination availability.
+
+        Args:
+            **kwargs: Additional catalogue filters forwarded to the destination and
+                source availability checks.
+
+        Returns:
+            A pair containing the source's last published timestep or range and the
+            earliest last timestep found across every configured variable,
+            aggregation, and tile. The destination value is `None` when any required
+            combination has no data.
         """
         
         last_ts_output = None
@@ -601,10 +613,9 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
                     if output is not None:
                         last_ts_output = output if last_ts_output is None else min(output, last_ts_output)
                     else:
-                        last_ts_output = None
-                        break
+                        return self.get_last_published_ts(**kwargs), None
                          
-        last_ts_input  = self.get_last_published_ts()
+        last_ts_input = self.get_last_published_ts(**kwargs)
         return last_ts_input, last_ts_output
 
     #TODO: this is a bit of an akward spot to put this, but it is used by all forecast downloaders, so it makes some sense to have it here
