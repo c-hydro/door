@@ -15,6 +15,7 @@ from d3tools.timestepping import TimeRange
 from ...base_downloaders import URLDownloader
 
 class IMERGDownloader(URLDownloader):
+    """Experimental downloader for NASA IMERG precipitation products."""
     
     name = "IMERG_downloader"
     default_options = {
@@ -162,15 +163,4 @@ def compute_name_features(time_now, type):
     step = int((time_now - time_now.replace(hour=0, minute=0)).total_seconds() / 60.0)
 
     return vers_code, time_end, step
-
-import pandas as pd
-import datetime as dt
-
-date_range = pd.date_range(dt.datetime(2012,1,1,0,0,0), dt.datetime(2023,12,31,23,0,0), freq = "30min")
-for now in date_range:
-    file_now = f'/home/idrologia/share/CAMBOGIA_LAOS/CALIBRATION/data/data_dynamic/imerg/late/{now:%Y/%m/%d}/cambolaos_late_imerg_{now:%Y%m%d%H%M}_mm_30min.tif'
-    if os.path.isfile(file_now):
-        pass
-    else:
-        print(now.strftime("%Y%m%d%H%M\n"))
 
