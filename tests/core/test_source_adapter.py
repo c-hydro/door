@@ -107,7 +107,7 @@ class _SyntheticMonitoringAdapter(SourceAdapter):
                 source=self.capabilities.source,
                 product="analysis",
                 variables=request.variables,
-                valid_time=request.time,
+                valid_time=request.time.days[0],
                 publication_state=PublicationState.FINAL,
                 representation=request.representation,
                 qualifiers=request.qualifiers,
@@ -330,7 +330,7 @@ class TestSyntheticForecastContract:
                     source="synthetic-forecast",
                     product="run",
                     variables=("rain",),
-                    valid_time=request.time,
+                    valid_time=request.time.days[0],
                 ),
                 b"forecast-run",
             )

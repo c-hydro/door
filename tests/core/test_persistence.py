@@ -4,7 +4,7 @@ import datetime as dt
 
 import pytest
 
-from d3tools.timestepping import TimeRange
+from d3tools.timestepping import Day, TimeRange
 from door.core import (
     AbsenceEvent,
     AbsenceReason,
@@ -65,10 +65,7 @@ def _monitoring_item(payload=None, **identity_overrides) -> MonitoringDataItem:
         "source": "example",
         "product": "analysis",
         "variables": ("rain",),
-        "valid_time": TimeRange(
-            dt.datetime(2024, 1, 1),
-            dt.datetime(2024, 1, 1, 23, 59),
-        ),
+        "valid_time": Day.from_date(dt.datetime(2024, 1, 1)),
         "publication_state": PublicationState.PRELIMINARY,
         "representation": DeliveryRepresentation(
             name="daily",

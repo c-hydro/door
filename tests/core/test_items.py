@@ -5,7 +5,7 @@ import datetime as dt
 import pytest
 
 from d3tools.spatial import BoundingBox
-from d3tools.timestepping import TimeRange
+from d3tools.timestepping import Hour, TimeRange
 from door.core import (
     DataIdentity,
     DataItem,
@@ -41,13 +41,18 @@ def _valid_time(hour: int = 6) -> TimeRange:
     return TimeRange(value, value)
 
 
+def _monitoring_time(hour: int = 6) -> Hour:
+    """Return one concrete hourly timestep for monitoring identity tests."""
+    return Hour.from_date(dt.datetime(2024, 1, 1, hour))
+
+
 def _monitoring_identity(**overrides) -> MonitoringIdentity:
     """Build a valid monitoring identity with selected fields replaced."""
     values = {
         "source": "example",
         "product": "analysis",
         "variables": ("rain",),
-        "valid_time": _valid_time(),
+        "valid_time": _monitoring_time(),
     }
     values.update(overrides)
     return MonitoringIdentity(**values)
@@ -143,8 +148,12 @@ class TestDataIdentity:
             _monitoring_identity(**{field: value})
 
     def test_requires_d3tools_valid_time(self):
-        with pytest.raises(DataValidationError, match="TimeRange"):
+        with pytest.raises(DataValidationError, match="TimeStep or TimeRange"):
             _monitoring_identity(valid_time=object())
+
+    def test_monitoring_identity_requires_concrete_timestep(self):
+        with pytest.raises(DataValidationError, match="TimeStep"):
+            _monitoring_identity(valid_time=_valid_time())
 
     def test_rejects_reversed_valid_time(self):
         valid_time = TimeRange(
@@ -156,7 +165,7 @@ class TestDataIdentity:
             _monitoring_identity(valid_time=valid_time)
 
     def test_copies_temporal_spatial_and_qualifier_values(self):
-        valid_time = _valid_time()
+        valid_time = _monitoring_time()
         bounds = BoundingBox(1, 2, 3, 4, datum="EPSG:3857")
         qualifiers = {"version": ["v1"]}
 
@@ -170,6 +179,7 @@ class TestDataIdentity:
         qualifiers["version"].append("v2")
 
         assert identity.valid_time.start == dt.datetime(2024, 1, 1, 6)
+        assert isinstance(identity.valid_time, Hour)
         assert identity.bounds.bbox == (1, 2, 3, 4)
         assert identity.bounds.crs == bounds.crs
         assert identity.qualifiers["version"] == ("v1",)

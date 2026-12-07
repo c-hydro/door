@@ -17,7 +17,7 @@ from door.core import (
     TransportError,
     WarningEvent,
 )
-from d3tools.timestepping import TimeRange
+from d3tools.timestepping import Day
 import datetime as dt
 
 
@@ -41,7 +41,7 @@ def _identity() -> MonitoringIdentity:
     return MonitoringIdentity(
         source="example",
         variables=("rain",),
-        valid_time=TimeRange(instant, instant),
+        valid_time=Day.from_date(instant),
     )
 
 

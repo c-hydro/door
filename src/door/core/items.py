@@ -1,13 +1,14 @@
 """Data item identity and payload lifecycle models."""
 
 import datetime as dt
+from copy import deepcopy
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Generic, TypeVar
 
 from d3tools.spatial import BoundingBox
-from d3tools.timestepping import TimeRange
+from d3tools.timestepping import TimeRange, TimeStep
 
 from ._values import freeze_mapping, normalize_names
 from .errors import DataValidationError, RequestValidationError, ResultClosedError
@@ -89,7 +90,8 @@ class DataIdentity:
     Attributes:
         source: Canonical provider adapter key.
         variables: One or more variables held coherently in the payload.
-        valid_time: Period for which the data is valid.
+        valid_time: d3tools `TimeStep` or `TimeRange` for which the data is valid.
+            Concrete timestep subclasses are preserved.
         publication_state: Provider publication state for the available data.
         representation: Delivery representation used to construct the payload.
         product: Optional source-defined dataset family or collection.
@@ -109,7 +111,7 @@ class DataIdentity:
 
     source: str
     variables: Sequence[str]
-    valid_time: TimeRange
+    valid_time: TimeStep | TimeRange
     publication_state: PublicationState = PublicationState.FINAL
     representation: DeliveryRepresentation = field(
         default_factory=DeliveryRepresentation
@@ -138,8 +140,10 @@ class DataIdentity:
             raise DataValidationError(str(error)) from error
         object.__setattr__(self, "variables", variables)
 
-        if not isinstance(self.valid_time, TimeRange):
-            raise DataValidationError("'valid_time' must be a d3tools TimeRange")
+        if not isinstance(self.valid_time, (TimeStep, TimeRange)):
+            raise DataValidationError(
+                "'valid_time' must be a d3tools TimeStep or TimeRange"
+            )
         if self.valid_time.start > self.valid_time.end:
             raise DataValidationError(
                 "'valid_time' start must not be after its end"
@@ -147,7 +151,7 @@ class DataIdentity:
         object.__setattr__(
             self,
             "valid_time",
-            TimeRange(self.valid_time.start, self.valid_time.end),
+            deepcopy(self.valid_time),
         )
 
         if not isinstance(self.publication_state, PublicationState):
@@ -179,7 +183,19 @@ class DataIdentity:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class MonitoringIdentity(DataIdentity):
-    """Identity for monitoring, observation, and reanalysis data."""
+    """Identity for monitoring, observation, and reanalysis data.
+
+    Raises:
+        DataValidationError: If `valid_time` is not a concrete d3tools `TimeStep`.
+    """
+
+    def __post_init__(self) -> None:
+        """Validate common fields and preserve a concrete destination timestep."""
+        DataIdentity.__post_init__(self)
+        if not isinstance(self.valid_time, TimeStep):
+            raise DataValidationError(
+                "monitoring 'valid_time' must be a d3tools TimeStep"
+            )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
