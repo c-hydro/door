@@ -49,5 +49,9 @@ class PersistenceError(DOORError):
     """Raised when a persistence adapter cannot write or catalogue an item."""
 
 
-class ResultClosedError(DOORError, RuntimeError):
+class ResultStateError(DOORError, RuntimeError):
+    """Raised when a result operation is invalid for its current lifecycle state."""
+
+
+class ResultClosedError(ResultStateError):
     """Raised when a caller uses a result or lazy item after its lifecycle ends."""

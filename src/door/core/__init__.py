@@ -12,6 +12,7 @@ from .errors import (
     ProviderError,
     RequestValidationError,
     ResultClosedError,
+    ResultStateError,
     TransportError,
     UnsupportedRepresentationError,
 )
@@ -27,9 +28,20 @@ from .items import (
     MonitoringIdentity,
     PublicationState,
 )
+from .result import (
+    AbsenceEvent,
+    AbsenceReason,
+    DownloadContext,
+    DownloadResult,
+    DownloadSummary,
+    ResultEvent,
+    WarningEvent,
+)
 
 __all__ = [
     "AuthenticationError",
+    "AbsenceEvent",
+    "AbsenceReason",
     "AuthorizationError",
     "ConfigurationError",
     "DataContentError",
@@ -38,7 +50,10 @@ __all__ = [
     "DataIdentity",
     "DataItem",
     "DeliveryRepresentation",
+    "DownloadContext",
     "DownloadRequest",
+    "DownloadResult",
+    "DownloadSummary",
     "DOORError",
     "EnsembleIdentity",
     "EnsembleKind",
@@ -51,6 +66,9 @@ __all__ = [
     "PublicationState",
     "RequestValidationError",
     "ResultClosedError",
+    "ResultEvent",
+    "ResultStateError",
     "TransportError",
     "UnsupportedRepresentationError",
+    "WarningEvent",
 ]

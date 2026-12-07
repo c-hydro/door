@@ -14,6 +14,7 @@ from door.core import (
     ProviderError,
     RequestValidationError,
     ResultClosedError,
+    ResultStateError,
     TransportError,
     UnsupportedRepresentationError,
 )
@@ -30,6 +31,7 @@ from door.core import (
         PersistenceError,
         RequestValidationError,
         ResultClosedError,
+        ResultStateError,
         TransportError,
         UnsupportedRepresentationError,
     ],
@@ -68,3 +70,8 @@ def test_unsupported_representation_is_a_request_validation_error():
 def test_closed_result_error_is_also_a_runtime_error():
     """Lifecycle misuse retains the conventional runtime-error category."""
     assert issubclass(ResultClosedError, RuntimeError)
+
+
+def test_closed_result_error_is_a_result_state_error():
+    """Closed-resource misuse belongs to the broader result-state category."""
+    assert issubclass(ResultClosedError, ResultStateError)
