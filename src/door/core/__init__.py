@@ -16,6 +16,17 @@ from .errors import (
     UnsupportedRepresentationError,
 )
 from .request import DeliveryRepresentation, DownloadRequest
+from .items import (
+    DataIdentity,
+    DataItem,
+    EnsembleIdentity,
+    EnsembleKind,
+    ForecastDataItem,
+    ForecastIdentity,
+    MonitoringDataItem,
+    MonitoringIdentity,
+    PublicationState,
+)
 
 __all__ = [
     "AuthenticationError",
@@ -24,11 +35,20 @@ __all__ = [
     "DataContentError",
     "DataValidationError",
     "DecodeError",
+    "DataIdentity",
+    "DataItem",
     "DeliveryRepresentation",
     "DownloadRequest",
     "DOORError",
+    "EnsembleIdentity",
+    "EnsembleKind",
+    "ForecastDataItem",
+    "ForecastIdentity",
+    "MonitoringDataItem",
+    "MonitoringIdentity",
     "PersistenceError",
     "ProviderError",
+    "PublicationState",
     "RequestValidationError",
     "ResultClosedError",
     "TransportError",
