@@ -257,22 +257,42 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
     def _get_and_save_data_ts(self,
                               timestep: ts.TimeStep,
                               tmp_path: str) -> None:
-        
+        """Retrieve, persist, and close every item for one source timestep.
+
+        Args:
+            timestep: Source timestep being processed. Individual items may provide a
+                destination timestep in their tags without changing this source value.
+            tmp_path: Temporary directory available to the source adapter.
+
+        Note:
+            Yielded tag mappings are copied before destination-only tags are removed.
+            Every yielded data object is closed after its write attempt, including when
+            the destination raises an exception. `None` and empty iterables are logged as
+            missing data.
+        """
         data_struct = self._get_data_ts(timestep, self.bounds, tmp_path)
-        if not data_struct:
+        if data_struct is None:
             self.log.warning(f'No data found for timestep {timestep}')
             return
-        for data, tags in data_struct:
-            if 'timestep' in tags:
-                timestep = tags.pop('timestep')
-            self.destination.write_data(data, timestep, **tags)
-            data.close()
+
+        data_written = False
+        for data, item_tags in data_struct:
+            data_written = True
+            tags = dict(item_tags or {})
+            write_timestep = tags.pop('timestep', timestep)
+            try:
+                self.destination.write_data(data, write_timestep, **tags)
+            finally:
+                data.close()
 
             tags_str = ', '.join(f'{k}={v}' for k, v in tags.items())
-            msg0 = f"Data for {timestep}"
-            msg2 = f" saved to {self.destination.get_key(timestep, **tags)}"
+            msg0 = f"Data for {write_timestep}"
+            msg2 = f" saved to {self.destination.get_key(write_timestep, **tags)}"
             msg1 = f" [{tags_str}]" if tags_str else ""
             self.log.info(msg0 + msg1 + msg2)
+
+        if not data_written:
+            self.log.warning(f'No data found for timestep {timestep}')
 
     @abstractmethod
     def _get_data_ts(

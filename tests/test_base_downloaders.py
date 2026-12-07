@@ -23,6 +23,43 @@ class _NoTimestepsDownloader(_TimeDownloader):
         return []
 
 
+class _ItemDownloader(DOORDownloader):
+    """Downloader returning a configurable per-timestep result."""
+
+    def __init__(self, items):
+        super().__init__()
+        self.items = items
+
+    def _get_data_ts(self, timestep, space_bounds, tmp_path):
+        return self.items
+
+
+class _Payload:
+    """Closable payload used to verify the write lifecycle."""
+
+    def __init__(self):
+        self.closed = False
+
+    def close(self):
+        self.closed = True
+
+
+class _Destination:
+    """In-memory destination recording writes and rendered keys."""
+
+    def __init__(self, write_error=None):
+        self.write_error = write_error
+        self.writes = []
+
+    def write_data(self, data, timestep, **tags):
+        self.writes.append((data, timestep, tags))
+        if self.write_error is not None:
+            raise self.write_error
+
+    def get_key(self, timestep, **tags):
+        return f"output/{timestep}/{tags.get('variable', 'data')}"
+
+
 def _configured_downloader(downloader_class=_TimeDownloader):
     downloader = downloader_class()
     downloader.bounds = SimpleNamespace(bbox=(0.0, 0.0, 1.0, 1.0))
@@ -117,3 +154,81 @@ class TestDoorDownloaderEmptyTimesteps:
 
         assert result is None
         assert "No timesteps found" in caplog.text
+
+
+class TestDoorDownloaderItemWriteLifecycle:
+    """Test item-local tags, timestep selection, and payload closure."""
+
+    def test_item_timestep_does_not_leak_or_mutate_tags(self):
+        source_timestep = "source-timestep"
+        override_timestep = "override-timestep"
+        first_payload = _Payload()
+        second_payload = _Payload()
+        first_tags = {"timestep": override_timestep, "variable": "first"}
+        second_tags = {"variable": "second"}
+        downloader = _ItemDownloader(
+            [
+                (first_payload, first_tags),
+                (second_payload, second_tags),
+            ]
+        )
+        downloader.bounds = object()
+        downloader.destination = _Destination()
+
+        downloader._get_and_save_data_ts(source_timestep, "/tmp")
+
+        assert downloader.destination.writes == [
+            (first_payload, override_timestep, {"variable": "first"}),
+            (second_payload, source_timestep, {"variable": "second"}),
+        ]
+        assert first_tags == {
+            "timestep": override_timestep,
+            "variable": "first",
+        }
+        assert second_tags == {"variable": "second"}
+        assert first_payload.closed is True
+        assert second_payload.closed is True
+
+    def test_none_tags_are_treated_as_empty(self):
+        payload = _Payload()
+        downloader = _ItemDownloader([(payload, None)])
+        downloader.bounds = object()
+        downloader.destination = _Destination()
+
+        downloader._get_and_save_data_ts("source-timestep", "/tmp")
+
+        assert downloader.destination.writes == [
+            (payload, "source-timestep", {}),
+        ]
+        assert payload.closed is True
+
+    @pytest.mark.parametrize(
+        "items",
+        [None, [], iter(())],
+        ids=["none", "empty-list", "empty-iterator"],
+    )
+    def test_missing_or_empty_results_are_logged(self, items, caplog):
+        downloader = _ItemDownloader(items)
+        downloader.bounds = object()
+        downloader.destination = _Destination()
+
+        downloader._get_and_save_data_ts("source-timestep", "/tmp")
+
+        assert downloader.destination.writes == []
+        assert "No data found for timestep source-timestep" in caplog.text
+
+    def test_payload_is_closed_when_destination_write_fails(self):
+        payload = _Payload()
+        tags = {"timestep": "override-timestep", "variable": "test"}
+        downloader = _ItemDownloader([(payload, tags)])
+        downloader.bounds = object()
+        downloader.destination = _Destination(RuntimeError("write failed"))
+
+        with pytest.raises(RuntimeError, match="write failed"):
+            downloader._get_and_save_data_ts("source-timestep", "/tmp")
+
+        assert payload.closed is True
+        assert tags == {
+            "timestep": "override-timestep",
+            "variable": "test",
+        }
