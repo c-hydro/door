@@ -1,6 +1,7 @@
 """Tests for shared downloader runtime behavior."""
 
 import datetime as dt
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -52,6 +53,21 @@ class _CatalogDownloader(_TimeDownloader):
             "wind": {"source_name": "wind", "attributes": {}},
         },
     }
+
+
+class _PathRecordingDownloader(DOORDownloader):
+    """Downloader recording temporary paths received during processing."""
+
+    def __init__(self, error=None):
+        super().__init__()
+        self.error = error
+        self.paths = []
+
+    def _get_data_ts(self, timestep, space_bounds, tmp_path):
+        self.paths.append((tmp_path, os.path.isdir(tmp_path)))
+        if self.error is not None:
+            raise self.error
+        return []
 
 
 class _Payload:
@@ -317,6 +333,48 @@ class TestDoorDownloaderCatalogueSelection:
 
         with pytest.raises(TypeError, match="contain only strings"):
             downloader.set_variables(["rain", 1])
+
+
+class TestDoorDownloaderTemporaryDirectories:
+    """Test temporary-directory sharing and deterministic cleanup."""
+
+    def test_separate_directory_is_used_and_cleaned_for_each_timestep(self):
+        downloader = _PathRecordingDownloader()
+        downloader.bounds = object()
+        downloader.destination = object()
+
+        downloader._loop_timesteps_and_save_data(["first", "second"])
+
+        paths = [path for path, existed_during_call in downloader.paths]
+        assert all(existed_during_call for path, existed_during_call in downloader.paths)
+        assert len(set(paths)) == 2
+        assert all(not os.path.exists(path) for path in paths)
+
+    def test_single_directory_is_shared_and_cleaned(self):
+        downloader = _PathRecordingDownloader()
+        downloader.single_temp_folder = True
+        downloader.bounds = object()
+        downloader.destination = object()
+
+        downloader._loop_timesteps_and_save_data(["first", "second"])
+
+        paths = [path for path, existed_during_call in downloader.paths]
+        assert all(existed_during_call for path, existed_during_call in downloader.paths)
+        assert len(set(paths)) == 1
+        assert not os.path.exists(paths[0])
+
+    def test_directory_is_cleaned_when_processing_raises(self):
+        downloader = _PathRecordingDownloader(RuntimeError("processing failed"))
+        downloader.bounds = object()
+        downloader.destination = object()
+
+        with pytest.raises(RuntimeError, match="processing failed"):
+            downloader._loop_timesteps_and_save_data(["first"])
+
+        assert len(downloader.paths) == 1
+        path, existed_during_call = downloader.paths[0]
+        assert existed_during_call is True
+        assert not os.path.exists(path)
 
 
 class TestDoorDownloaderTimeRangeValidation:

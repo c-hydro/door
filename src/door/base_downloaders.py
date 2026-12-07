@@ -18,7 +18,6 @@ from .utils.io import check_download, handle_missing
 from d3tools import spatial as sp
 from d3tools import timestepping as ts
 from d3tools.data import Dataset
-from d3tools.exit import rm_at_exit
 
 class MetaDOORDownloader(ABCMeta):
     def __init__(cls, name, bases, attrs):
@@ -287,19 +286,25 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
         return ts.TimeRange(ordered_times[0], ordered_times[-1])
         
     def _loop_timesteps_and_save_data(self, timesteps: list[ts.TimeStep]) -> None:
-        # download the data, either in a single temp folder or in separate temp folders (one per timestep)
-        # the latter is more space efficient, but at times you have to download the data for several timesteps at once
-        # so it is better to have the option to download all the data in a single folder
+        """Process timesteps using shared or per-timestep temporary storage.
+
+        Args:
+            timesteps: Source timesteps to retrieve and persist.
+
+        Note:
+            Temporary directories exist only for the duration of this method and are
+            cleaned when processing succeeds or raises. Sources with
+            `single_temp_folder = True` receive the same directory for every timestep;
+            other sources receive one directory per timestep.
+        """
         if self.single_temp_folder:
             with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, dir=os.getenv('TMP')) as tmp_path:
                 for timestep in timesteps:
                     self._get_and_save_data_ts(timestep, tmp_path)
-                    rm_at_exit(tmp_path)
         else:
             for timestep in timesteps:
                 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, dir=os.getenv('TMP')) as tmp_path:
                     self._get_and_save_data_ts(timestep, tmp_path)
-                    rm_at_exit(tmp_path)
 
     def _get_and_save_data_ts(self,
                               timestep: ts.TimeStep,
