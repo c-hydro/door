@@ -75,3 +75,12 @@ def test_closed_result_error_is_also_a_runtime_error():
 def test_closed_result_error_is_a_result_state_error():
     """Closed-resource misuse belongs to the broader result-state category."""
     assert issubclass(ResultClosedError, ResultStateError)
+
+
+def test_persistence_error_retains_partial_report():
+    """Persistence failures expose adapter progress without changing their cause."""
+    report = object()
+    error = PersistenceError("write failed", report=report)
+
+    assert str(error) == "write failed"
+    assert error.report is report

@@ -46,7 +46,19 @@ class DataValidationError(DataContentError):
 
 
 class PersistenceError(DOORError):
-    """Raised when a persistence adapter cannot write or catalogue an item."""
+    """Raised when a persistence adapter cannot write or catalogue an item.
+
+    Args:
+        message: Human-readable persistence failure description.
+        report: Optional partial persistence report produced before failure.
+
+    Attributes:
+        report: Partial progress supplied by the persistence adapter, if available.
+    """
+
+    def __init__(self, message: str, *, report: object | None = None) -> None:
+        super().__init__(message)
+        self.report = report
 
 
 class ResultStateError(DOORError, RuntimeError):

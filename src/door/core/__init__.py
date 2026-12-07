@@ -26,6 +26,12 @@ from .errors import (
     UnsupportedRepresentationError,
 )
 from .request import DeliveryRepresentation, DownloadRequest
+from .persistence import (
+    D3toolsDatasetPersistenceAdapter,
+    ItemWritePlan,
+    PersistenceReport,
+    default_item_write_plan,
+)
 from .items import (
     DataIdentity,
     DataItem,
@@ -57,6 +63,7 @@ __all__ = [
     "CredentialMechanism",
     "DataContentError",
     "DataValidationError",
+    "D3toolsDatasetPersistenceAdapter",
     "DecodeError",
     "DataIdentity",
     "DataItem",
@@ -70,9 +77,11 @@ __all__ = [
     "EnsembleKind",
     "ForecastDataItem",
     "ForecastIdentity",
+    "ItemWritePlan",
     "MonitoringDataItem",
     "MonitoringIdentity",
     "PersistenceError",
+    "PersistenceReport",
     "ProductCapabilities",
     "ProviderError",
     "PublicationState",
@@ -89,4 +98,5 @@ __all__ = [
     "TransportError",
     "UnsupportedRepresentationError",
     "WarningEvent",
+    "default_item_write_plan",
 ]
