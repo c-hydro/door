@@ -1,0 +1,163 @@
+# Core download contract
+
+Status: approved by the maintainer on 2026-12-07; implementation pending.
+
+This note resolves the contract-design gate for the future `DownloadRequest`,
+`DataItem`, `DownloadResult`, source-capability, error, and persistence APIs. The names
+remain provisional until implementation, but the behaviour described here is the design
+target. Contract tests with synthetic adapters must precede source migration.
+
+## Responsibility boundary
+
+DOOR owns provider access and acquisition normalisation. This includes discovery,
+transport, decoding, scale and nodata handling, coordinate and unit normalisation,
+requested spatial subsetting, provider-specific mosaicking or splitting, and explicitly
+requested transformations needed to produce a practical delivery representation.
+
+Delivery transformations must be deterministic, advertised by the source capabilities,
+requested explicitly, tested, and recorded in item identity and provenance. Examples
+include reducing hourly ERA5 fields to daily or dekadal outputs and returning large CDSE
+outputs as partitions. DOOR will not expose an arbitrary processing graph. Cross-source
+calculations, derived analytical products, gap filling, bias correction, and general
+workflow-specific processing remain DAM responsibilities.
+
+A provider's request tiles are an implementation detail when DOOR mosaics them before
+yielding an item. A tile or partition is part of item identity when it is returned or
+persisted independently.
+
+## Source, product, variables, and qualifiers
+
+The public `source`, `product`, and `variables` vocabulary is retained for discovery,
+configuration compatibility, and common selection. It is not the complete data identity.
+
+- `source` is the provider adapter identity.
+- `product` is an opaque, source-defined dataset family or collection. A source may
+  define a default product when it has no meaningful product choice.
+- `variables` is plural and may identify one or more variables held coherently in one
+  payload.
+- validated qualifiers represent identity dimensions that do not fit the hierarchy,
+  such as resolution, processing version, consolidation level, t-value, vertical level,
+  platform, ensemble member, and spatial partition.
+- the delivery representation identifies transformations such as temporal frequency and
+  reduction method when they affect the meaning or uniqueness of the output.
+
+Qualifiers that affect uniqueness or destination selection must not be hidden in
+free-form metadata. Source capabilities define which qualifiers and representations are
+accepted for each product. Descriptive provider details, quality summaries, and
+non-identifying provenance may remain metadata.
+
+## Request cardinality
+
+A `DownloadRequest` may span a complete time range and may produce multiple temporal or
+spatial items. The adapter decides how to divide the request into provider calls. The
+requested time selection describes desired outputs rather than remote request
+cardinality; an adapter may retrieve extra input periods when required to construct an
+output interval.
+
+## Streaming result and lifecycle
+
+`fetch()` returns a context-managed, single-pass `DownloadResult`. Iteration streams
+items, while structured events and a summary accumulate as work proceeds. The result is
+not a reusable materialised collection. Any future convenience for loading or detaching
+items must consume the same stream without repeating provider downloads and must make
+its memory or storage cost explicit.
+
+The result owns its staging area. A yielded item owns its payload handle while it is
+being consumed:
+
+- `DataItem.close()` is idempotent;
+- persistence closes each item after its write attempt;
+- closing the result closes unclosed items and removes result-owned temporary files;
+- lazy payloads are invalid after result closure unless the caller explicitly loads the
+  data or transfers ownership; and
+- no item may retain an unowned reference to a temporary file.
+
+## Item identity
+
+Monitoring and forecast items share a small base but use explicit specialised types.
+Forecast-only fields are not optional fields on every monitoring item.
+
+Common identity contains at least:
+
+- source and product;
+- one or more variables;
+- a valid period represented with a public d3tools time type;
+- publication state, including preliminary or final state where applicable;
+- spatial extent or partition when it affects uniqueness;
+- delivery representation; and
+- validated qualifiers.
+
+A forecast item additionally requires issue time, valid period or time, lead time, and
+ensemble identity. Deterministic forecast products still use an explicit deterministic
+ensemble identity. Free-form metadata does not substitute for these fields.
+
+`DataItem` will initially live in DOOR. Its identity portion should be immutable,
+provider-client independent, and straightforward for a d3tools persistence adapter to
+consume. After concrete DOOR, DAM, and DRYES use cases establish a stable common subset,
+that subset may be added to a later d3tools 3.x release. `DownloadRequest`,
+`DownloadResult`, provider events, and provider errors remain DOOR concepts.
+
+## Absence, failure, and partial progress
+
+Expected absence is a structured result event because there is no item on which to put a
+status. Initial reasons include not published, outside temporal coverage, no spatial
+overlap, not yet available, and deliberately filtered or skipped data.
+
+A provider-confirmed unpublished slot is an absence event. Failure to contact the
+provider or retrieve supposedly available content is not an absence event. Invalid
+requests or configuration, authentication or authorisation failures, exhausted transport
+retries, unsupported representations, invalid or undecodable content, and programming
+defects raise typed exceptions.
+
+Successful items may coexist with warnings and expected-absence events. Fatal failures
+are not downgraded to events to manufacture a successful partial result. If streaming
+persistence has already written earlier items when a later failure occurs, those writes
+remain successful and are not rolled back. The result summary, persistence report, and
+logs must make that partial operational outcome visible.
+
+## Persistence and compatibility
+
+Persistence is a separate adapter or function consuming a result and a d3tools
+`Dataset`. It returns a persistence report and raises persistence-specific errors.
+Provider results do not contain destination-write failures, and source adapters do not
+write destinations directly.
+
+The existing `get_data()` operation remains a compatibility convenience during
+migration. It translates existing time, bounds, destination, and option forms into a
+request, calls the same `fetch()` implementation used by direct Python callers, and
+passes the result to the d3tools persistence adapter. It initially continues returning
+`None`, logs structured absence events, and propagates typed provider and persistence
+failures.
+
+Existing `source`, `product`, `variables`, aggregation, and destination-tag options may
+be translated where their meaning is unambiguous. The migration will explicitly
+deprecate silently ignored unknown options, constructor-time authentication or network
+access, direct destination writes from source adapters, request behaviour controlled by
+hidden mutable state, and treating persistence failure as missing provider data.
+
+## Minimum source capabilities
+
+`SourceCapabilities` is available without constructing an operational adapter,
+importing an optional provider SDK, authenticating, or contacting the provider. It
+contains at least:
+
+- canonical source key and aliases;
+- support status and monitoring or forecast time model;
+- products, variables, and supported qualifiers;
+- supported delivery representations and reductions;
+- static temporal frequencies and known coverage;
+- static spatial coverage, CRS, and resolutions;
+- spatial-subsetting and output-partition support;
+- publication states and ensemble support;
+- credential mechanism; and
+- optional dependency group.
+
+Current availability, dynamically changing versions, and other live catalogue details
+belong to an explicit discovery operation rather than static capabilities.
+
+## Implementation order
+
+The first implementation work is limited to the smallest coherent contract and focused
+contract tests using synthetic monitoring and forecast adapters. It is followed by one
+simple monitoring source and the separate d3tools persistence adapter. Source-by-source
+migration and transport redesign do not precede those tests.

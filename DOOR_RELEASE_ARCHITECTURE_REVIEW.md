@@ -636,39 +636,29 @@ provider.
 4. Document standalone and workflow usage from the same source adapter.
 5. Add migration documentation from legacy scripts and current 2.x JSON files.
 
-### Next contract-design gate
+### Contract-design gate — resolved
 
-`DownloadRequest`, `DataItem`, and `DownloadResult` are working concepts, not yet an
-approved API. The next implementation must not begin until these questions are decided:
+The maintainer approved the request, item, result, lifecycle, error, persistence,
+capability, compatibility, and monitoring/forecast decisions on 2026-12-07. The complete
+decision record is in `docs/notes/core-download-contract.md`.
 
-1. Is `fetch()` one request per source timestep/run, or may a request span a complete
-   range and return many temporal items?
-2. Does `fetch()` return a materialised `DownloadResult`, an iterator/stream of
-   `DataItem`s, or a result that can expose both without duplicating downloads?
-3. Which identity belongs directly on `DataItem` (valid time, issue time, lead, member,
-   variable, tile, product, preliminary/final state), and which source-specific values
-   belong in metadata?
-4. How are “not published”, “outside source coverage”, “temporarily unavailable”, and
-   “success with no spatial data” represented: result events, item status, or typed
-   exceptions?
-5. Which failures are always exceptions (invalid configuration, authentication,
-   transport exhaustion, decode failure, programming defects), and may partial success
-   coexist with errors in one result?
-6. Who owns payload closure and temporary backing files when a `DataItem` contains a
-   lazy xarray object or an iterator outlives `fetch()`?
-7. Is persistence a function/adapter consuming results, a downloader method such as
-   `write()`, or both? How are persistence failures reported without contaminating the
-   provider result?
-8. How does the existing `get_data()`/JSON workflow API act as a compatibility layer
-   during migration, and which current behaviours are intentionally deprecated?
-9. What minimum `SourceCapabilities` information is required for validation and workflow
-   construction without importing or contacting the provider?
-10. Should forecast fields be optional on the same `DataItem`, or should monitoring and
-    forecast items share a smaller base with explicit specialised types?
+In summary, range requests produce a context-managed single-pass streaming result;
+expected absence is represented by structured events while operational and content
+failures raise typed exceptions; monitoring and forecast items share a base but use
+explicit specialised types; result and item ownership governs lazy payloads and temporary
+files; and a separate d3tools persistence adapter supports both direct Python use and the
+existing `get_data()` compatibility path.
 
-The design should be proven first with synthetic adapters and contract tests, then with
-one simple monitoring source. Deep repairs to all current sources should not precede
-this gate.
+DOOR retains `source`, `product`, and plural `variables`, augmented by validated identity
+qualifiers and explicit delivery representations. DOOR may perform declared,
+acquisition-coupled delivery transformations such as ERA5 temporal reduction or CDSE
+output partitioning, while general analytical processing remains in DAM. `DataItem`
+starts in DOOR and may contribute a smaller common abstraction to a later d3tools 3.x
+release only after DOOR, DAM, and DRYES use cases demonstrate that common contract.
+
+Implementation must still begin with synthetic adapters and focused contract tests,
+followed by one simple monitoring source. Deep repairs to all current sources do not
+precede that work.
 
 ### Phase 3: migrate the stable monitoring cohort
 
@@ -723,9 +713,9 @@ A release candidate should not be called stable until all are true:
 - DOOR's Python API is not intended to be independent of d3tools. It should reuse
   d3tools' public time, spatial, dataset, and file-I/O tools while keeping provider logic
   independent of d3tools workflow execution and JSON internals.
-- `DownloadRequest`, `DataItem`, and `DownloadResult` describe the intended separation,
-  but their exact cardinality, lifecycle, error, and persistence semantics remain to be
-  decided before implementation.
+- The request, item, streaming-result, lifecycle, absence, error, persistence,
+  capability, compatibility, and monitoring/forecast semantics are approved and recorded
+  in `docs/notes/core-download-contract.md`.
 - The same provider implementation must serve direct Python callers and the d3tools
   workflow-facing compatibility layer; parallel download implementations are not
   acceptable.
