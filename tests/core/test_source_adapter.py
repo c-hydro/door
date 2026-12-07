@@ -117,6 +117,16 @@ class _SyntheticMonitoringAdapter(SourceAdapter):
         )
 
 
+class _Destination:
+    """d3tools-compatible destination recording compatibility writes."""
+
+    def __init__(self):
+        self.writes = []
+
+    def write_data(self, data, time=None, metadata=None, **tags):
+        self.writes.append((data.read_bytes(), time, metadata, tags))
+
+
 class _SyntheticForecastAdapter(SourceAdapter):
     """Forecast adapter yielding one complete deterministic run identity."""
 
@@ -259,6 +269,38 @@ class TestSourceAdapterBoundary:
     def test_fetch_requires_download_request(self):
         with pytest.raises(RequestValidationError, match="DownloadRequest"):
             _SyntheticMonitoringAdapter().fetch(object())
+
+    def test_get_data_composes_fetch_and_persistence_and_returns_none(self):
+        adapter = _SyntheticMonitoringAdapter()
+        destination = _Destination()
+
+        returned = adapter.get_data(_monitoring_request(), destination)
+
+        assert returned is None
+        assert adapter.operations == ["build-result", "provider-operation"]
+        assert len(destination.writes) == 1
+        payload, time, metadata, tags = destination.writes[0]
+        assert payload == b"monitoring"
+        assert time == dt.datetime(2024, 1, 1)
+        assert metadata == {"provider": "synthetic"}
+        assert tags["variable"] == "rain"
+
+    def test_get_data_missing_event_performs_no_write(self):
+        adapter = _SyntheticMonitoringAdapter(missing=True)
+        destination = _Destination()
+
+        returned = adapter.get_data(_monitoring_request(), destination)
+
+        assert returned is None
+        assert destination.writes == []
+
+    def test_get_data_provider_failure_is_not_a_persistence_failure(self):
+        adapter = _SyntheticMonitoringAdapter(
+            error=TransportError("synthetic transport failure")
+        )
+
+        with pytest.raises(TransportError, match="transport failure"):
+            adapter.get_data(_monitoring_request(), _Destination())
 
 
 class TestSyntheticForecastContract:

@@ -5,6 +5,10 @@ from typing import ClassVar
 
 from .capabilities import SourceCapabilities
 from .errors import ConfigurationError
+from .persistence import (
+    D3toolsDatasetPersistenceAdapter,
+    ItemMapper,
+)
 from .request import DownloadRequest
 from .result import DownloadResult
 
@@ -65,6 +69,44 @@ class SourceAdapter(ABC):
                 f"{type(self).__name__}._fetch() must return DownloadResult"
             )
         return result
+
+    def get_data(
+        self,
+        request: DownloadRequest,
+        destination: object,
+        *,
+        mapper: ItemMapper | None = None,
+    ) -> None:
+        """Fetch and persist a request through the shared provider implementation.
+
+        This method is the compatibility convenience for workflow-facing callers. It
+        deliberately returns ``None`` like the existing downloader API. Direct Python
+        callers that need items or structured events should use `fetch()`; callers that
+        need a persistence report should compose `fetch()` with
+        `D3toolsDatasetPersistenceAdapter` explicitly.
+
+        Args:
+            request: Complete provider-independent selection and delivery request.
+            destination: d3tools-compatible object exposing `write_data()`.
+            mapper: Optional destination-specific item mapping, including exploded
+                forecast valid-time persistence.
+
+        Raises:
+            ConfigurationError: If capabilities or persistence configuration are
+                invalid.
+            RequestValidationError: If static capabilities reject request selectors.
+            UnsupportedRepresentationError: If delivery representation is unsupported.
+            ProviderError: If provider access, transport, or content processing fails.
+            PersistenceError: If item mapping, writing, or payload cleanup fails.
+        """
+        result = self.fetch(request)
+        persistence = D3toolsDatasetPersistenceAdapter(
+            destination,
+            mapper=mapper,
+        )
+        with result:
+            persistence.persist(result)
+        return None
 
     @abstractmethod
     def _fetch(self, request: DownloadRequest) -> DownloadResult:
