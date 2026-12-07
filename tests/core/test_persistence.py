@@ -1,4 +1,4 @@
-"""Tests for the d3tools persistence boundary and partial progress reports."""
+"""Tests for saving core results through d3tools datasets."""
 
 import datetime as dt
 
@@ -9,19 +9,20 @@ from door.core import (
     AbsenceEvent,
     AbsenceReason,
     ConfigurationError,
-    D3toolsDatasetPersistenceAdapter,
+    DataIdentity,
+    DataItem,
     DeliveryRepresentation,
     DownloadResult,
     EnsembleIdentity,
     ForecastDataItem,
     ForecastIdentity,
-    ItemWritePlan,
     MonitoringDataItem,
     MonitoringIdentity,
     PersistenceError,
     PublicationState,
     TransportError,
-    default_item_write_plan,
+    default_dataset_mapping,
+    save_to_d3dataset,
 )
 
 
@@ -39,28 +40,21 @@ class _Payload:
             raise self.close_error
 
 
-class _Destination:
-    """d3tools-compatible destination recording or rejecting writes."""
+class _Dataset:
+    """d3tools-compatible dataset recording or rejecting writes."""
 
     def __init__(self, error=None):
         self.error = error
         self.writes = []
 
-    def write_data(self, data, time=None, metadata=None, **tags):
-        self.writes.append(
-            {
-                "data": data,
-                "time": time,
-                "metadata": metadata,
-                "tags": tags,
-            }
-        )
+    def write_data(self, data, **options):
+        self.writes.append({"data": data, **options})
         if self.error is not None:
             raise self.error
 
 
 def _monitoring_item(payload=None, **identity_overrides) -> MonitoringDataItem:
-    """Build one monitoring item with representative persistence identity."""
+    """Build one monitoring item with representative dataset identity."""
     values = {
         "source": "example",
         "product": "analysis",
@@ -104,76 +98,76 @@ def _forecast_item(payload=None) -> ForecastDataItem:
     )
 
 
-class TestDefaultItemWritePlan:
-    """Test common identity mapping onto d3tools write arguments."""
+class TestDefaultDatasetMapping:
+    """Test identity mapping onto d3tools write keyword arguments."""
 
-    def test_monitoring_plan_uses_valid_start_and_identity_tags(self):
+    def test_monitoring_mapping_preserves_timestep_for_dataset_signature(self):
         item = _monitoring_item()
 
-        plan = default_item_write_plan(item)
+        options = default_dataset_mapping(item)
 
-        assert plan.time == dt.datetime(2024, 1, 1)
-        assert plan.tags == {
-            "version": "v1",
-            "product": "analysis",
-            "variable": "rain",
-            "agg_method": "sum",
-            "partition": "west",
-            "publication_state": "preliminary",
-            "representation": "daily",
-            "temporal_frequency": "daily",
-        }
-        assert plan.metadata == {"quality": "checked"}
+        assert isinstance(options["time"], Day)
+        assert options["time"] == item.identity.valid_time
+        assert options["version"] == "v1"
+        assert options["product"] == "analysis"
+        assert options["variable"] == "rain"
+        assert options["agg_method"] == "sum"
+        assert options["partition"] == "west"
+        assert options["publication_state"] == "preliminary"
+        assert options["representation"] == "daily"
+        assert options["temporal_frequency"] == "daily"
 
-    def test_forecast_plan_uses_issue_time_and_preserves_valid_axes(self):
+    def test_forecast_mapping_uses_issue_time_and_preserves_valid_axes(self):
         item = _forecast_item()
 
-        plan = default_item_write_plan(item)
+        options = default_dataset_mapping(item)
 
-        assert plan.time == dt.datetime(2024, 1, 1)
-        assert plan.tags["issue_time"] == dt.datetime(2024, 1, 1)
-        assert plan.tags["valid_start"] == dt.datetime(2024, 1, 1, 6)
-        assert plan.tags["valid_end"] == dt.datetime(2024, 1, 1, 12)
-        assert plan.tags["lead_seconds"] == 6 * 60 * 60
-        assert plan.tags["member"] == "deterministic"
+        assert options["time"] == dt.datetime(2024, 1, 1)
+        assert options["issue_time"] == dt.datetime(2024, 1, 1)
+        assert options["valid_start"] == dt.datetime(2024, 1, 1, 6)
+        assert options["valid_end"] == dt.datetime(2024, 1, 1, 12)
+        assert options["lead_seconds"] == 6 * 60 * 60
+        assert options["member"] == "deterministic"
 
     def test_multi_variable_item_has_no_ambiguous_singular_tag(self):
         item = _monitoring_item(variables=("rain", "temperature"))
 
-        plan = default_item_write_plan(item)
+        options = default_dataset_mapping(item)
 
-        assert "variable" not in plan.tags
-        assert "agg_method" not in plan.tags
+        assert "variable" not in options
+        assert "agg_method" not in options
 
-    def test_plan_values_are_immutable_and_validated(self):
-        tags = {"variable": ["rain"]}
-        plan = ItemWritePlan(time=None, tags=tags)
-        tags["variable"].append("temperature")
+    def test_generic_range_identity_requires_explicit_mapping(self):
+        period = TimeRange(dt.datetime(2024, 1, 1), dt.datetime(2024, 1, 2))
+        item = DataItem(
+            DataIdentity(
+                source="generic",
+                variables=("rain",),
+                valid_time=period,
+            ),
+            b"data",
+        )
 
-        assert plan.tags["variable"] == ("rain",)
-        with pytest.raises(TypeError):
-            plan.tags["new"] = "value"
-
-        with pytest.raises(ConfigurationError, match="time"):
-            ItemWritePlan(time="2024-01-01")
+        with pytest.raises(ConfigurationError, match="custom dataset mapping"):
+            default_dataset_mapping(item)
 
 
-class TestD3toolsPersistenceAdapter:
+class TestSaveToD3Dataset:
     """Test item closure, failure separation, and progress reporting."""
 
     def test_successfully_writes_and_closes_items(self):
         first_payload = _Payload("first")
         second_payload = _Payload("second")
-        items = [_monitoring_item(first_payload), _monitoring_item(second_payload)]
-        destination = _Destination()
-        adapter = D3toolsDatasetPersistenceAdapter(destination)
-        result = DownloadResult(lambda context: items)
+        first = _monitoring_item(first_payload)
+        second = _monitoring_item(second_payload)
+        destination = _Dataset()
+        result = DownloadResult(lambda context: [first, second])
 
-        with result:
-            report = adapter.persist(result)
+        report = save_to_d3dataset(result, destination)
 
         assert len(destination.writes) == 2
         assert destination.writes[0]["data"] is first_payload
+        assert destination.writes[0]["time"] is first.identity.valid_time
         assert destination.writes[0]["metadata"] == {"quality": "checked"}
         assert first_payload.close_calls == 1
         assert second_payload.close_calls == 1
@@ -181,7 +175,7 @@ class TestD3toolsPersistenceAdapter:
         assert report.written_items == 2
         assert report.result_completed
         assert not report.result_failed
-        assert adapter.last_report is report
+        assert result.closed
 
     def test_result_events_are_counted_without_becoming_writes(self):
         event = AbsenceEvent(
@@ -189,11 +183,11 @@ class TestD3toolsPersistenceAdapter:
             message="Not published",
         )
         result = DownloadResult(lambda context: [], events=(event,))
-        adapter = D3toolsDatasetPersistenceAdapter(_Destination())
+        destination = _Dataset()
 
-        with result:
-            report = adapter.persist(result)
+        report = save_to_d3dataset(result, destination)
 
+        assert destination.writes == []
         assert report.attempted_items == 0
         assert report.written_items == 0
         assert report.result_events == 1
@@ -202,61 +196,60 @@ class TestD3toolsPersistenceAdapter:
         payload = _Payload("data")
         destination_error = OSError("disk full")
         result = DownloadResult(lambda context: [_monitoring_item(payload)])
-        adapter = D3toolsDatasetPersistenceAdapter(
-            _Destination(error=destination_error)
-        )
 
-        with result:
-            with pytest.raises(PersistenceError, match="persist") as error:
-                adapter.persist(result)
+        with pytest.raises(PersistenceError, match="persist") as error:
+            save_to_d3dataset(result, _Dataset(error=destination_error))
 
         assert error.value.__cause__ is destination_error
         assert error.value.report.attempted_items == 1
         assert error.value.report.written_items == 0
         assert payload.close_calls == 1
 
-    def test_mapper_failure_is_a_persistence_failure(self):
+    def test_mapping_failure_is_a_persistence_failure(self):
         payload = _Payload("data")
 
-        def mapper(item):
+        def map_item(item):
             raise ValueError("cannot map")
 
         result = DownloadResult(lambda context: [_monitoring_item(payload)])
-        adapter = D3toolsDatasetPersistenceAdapter(_Destination(), mapper=mapper)
 
-        with result:
-            with pytest.raises(PersistenceError) as error:
-                adapter.persist(result)
+        with pytest.raises(PersistenceError) as error:
+            save_to_d3dataset(result, _Dataset(), map_item)
 
         assert isinstance(error.value.__cause__, ValueError)
         assert payload.close_calls == 1
 
-    def test_invalid_mapper_return_is_a_persistence_failure(self):
+    def test_invalid_mapping_return_is_a_persistence_failure(self):
         result = DownloadResult(lambda context: [_monitoring_item()])
-        adapter = D3toolsDatasetPersistenceAdapter(
-            _Destination(),
-            mapper=lambda item: {},
-        )
 
-        with result:
-            with pytest.raises(PersistenceError) as error:
-                adapter.persist(result)
+        with pytest.raises(PersistenceError) as error:
+            save_to_d3dataset(result, _Dataset(), lambda item: [])
 
         assert isinstance(error.value.__cause__, TypeError)
+
+    def test_mapping_cannot_replace_payload(self):
+        result = DownloadResult(lambda context: [_monitoring_item()])
+
+        with pytest.raises(PersistenceError) as error:
+            save_to_d3dataset(
+                result,
+                _Dataset(),
+                lambda item: {"data": b"replacement"},
+            )
+
+        assert isinstance(error.value.__cause__, ConfigurationError)
 
     def test_cleanup_failure_after_write_reports_successful_write(self):
         payload = _Payload("data", close_error=RuntimeError("close failed"))
         result = DownloadResult(lambda context: [_monitoring_item(payload)])
-        adapter = D3toolsDatasetPersistenceAdapter(_Destination())
 
         with pytest.raises(PersistenceError, match="written") as error:
-            with result:
-                adapter.persist(result)
+            save_to_d3dataset(result, _Dataset())
 
         assert error.value.report.attempted_items == 1
         assert error.value.report.written_items == 1
 
-    def test_provider_error_propagates_with_last_persistence_report(self):
+    def test_provider_error_propagates_with_result_summary(self):
         payload = _Payload("first")
 
         def items(context):
@@ -264,59 +257,60 @@ class TestD3toolsPersistenceAdapter:
             raise TransportError("provider stopped")
 
         result = DownloadResult(items)
-        adapter = D3toolsDatasetPersistenceAdapter(_Destination())
+        destination = _Dataset()
 
         with pytest.raises(TransportError, match="provider stopped"):
-            with result:
-                adapter.persist(result)
+            save_to_d3dataset(result, destination)
 
-        assert adapter.last_report.attempted_items == 1
-        assert adapter.last_report.written_items == 1
-        assert adapter.last_report.result_failed
+        assert len(destination.writes) == 1
+        assert result.summary.yielded_items == 1
+        assert result.summary.failed
         assert payload.close_calls == 1
 
-    def test_custom_mapper_supports_exploded_forecast_time(self):
+    def test_custom_mapping_supports_exploded_forecast_time(self):
         item = _forecast_item()
 
-        def exploded_mapper(value):
-            return ItemWritePlan(
-                time=value.identity.valid_time.start,
-                tags={"issue_time": value.identity.issue_time},
-            )
+        def exploded_mapping(value):
+            return {
+                "time": value.identity.valid_time.start,
+                "issue_time": value.identity.issue_time,
+            }
 
-        destination = _Destination()
-        adapter = D3toolsDatasetPersistenceAdapter(
-            destination,
-            mapper=exploded_mapper,
-        )
+        destination = _Dataset()
         result = DownloadResult(lambda context: [item])
 
-        with result:
-            adapter.persist(result)
+        save_to_d3dataset(result, destination, exploded_mapping)
 
         assert destination.writes[0]["time"] == dt.datetime(2024, 1, 1, 6)
-        assert destination.writes[0]["tags"]["issue_time"] == dt.datetime(
-            2024, 1, 1
+        assert destination.writes[0]["issue_time"] == dt.datetime(2024, 1, 1)
+
+    def test_custom_mapping_may_override_metadata(self):
+        result = DownloadResult(lambda context: [_monitoring_item()])
+        destination = _Dataset()
+
+        save_to_d3dataset(
+            result,
+            destination,
+            lambda item: {"time": item.identity.valid_time, "metadata": {"x": 1}},
         )
 
+        assert destination.writes[0]["metadata"] == {"x": 1}
+
     @pytest.mark.parametrize(
-        ("destination", "mapper", "message"),
+        ("result", "destination", "map_item", "error", "message"),
         [
-            (object(), None, "write_data"),
-            (_Destination(), "mapper", "mapper"),
+            ([], _Dataset(), None, TypeError, "DownloadResult"),
+            (DownloadResult(lambda context: []), object(), None, ConfigurationError, "Dataset"),
+            (DownloadResult(lambda context: []), _Dataset(), "mapper", ConfigurationError, "map_item"),
         ],
     )
-    def test_invalid_adapter_configuration_is_rejected(
+    def test_invalid_arguments_are_rejected(
         self,
+        result,
         destination,
-        mapper,
+        map_item,
+        error,
         message,
     ):
-        with pytest.raises(ConfigurationError, match=message):
-            D3toolsDatasetPersistenceAdapter(destination, mapper=mapper)
-
-    def test_result_type_is_validated(self):
-        adapter = D3toolsDatasetPersistenceAdapter(_Destination())
-
-        with pytest.raises(TypeError, match="DownloadResult"):
-            adapter.persist([])
+        with pytest.raises(error, match=message):
+            save_to_d3dataset(result, destination, map_item)

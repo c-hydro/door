@@ -3,12 +3,11 @@
 from abc import ABC, abstractmethod
 from typing import ClassVar
 
+from d3tools.data import Dataset
+
 from .capabilities import SourceCapabilities
 from .errors import ConfigurationError
-from .persistence import (
-    D3toolsDatasetPersistenceAdapter,
-    ItemMapper,
-)
+from .persistence import DatasetItemMapper, save_to_d3dataset
 from .request import DownloadRequest
 from .result import DownloadResult
 
@@ -73,9 +72,9 @@ class SourceAdapter(ABC):
     def get_data(
         self,
         request: DownloadRequest,
-        destination: object,
+        destination: Dataset,
         *,
-        mapper: ItemMapper | None = None,
+        mapper: DatasetItemMapper | None = None,
     ) -> None:
         """Fetch and persist a request through the shared provider implementation.
 
@@ -83,11 +82,11 @@ class SourceAdapter(ABC):
         deliberately returns ``None`` like the existing downloader API. Direct Python
         callers that need items or structured events should use `fetch()`; callers that
         need a persistence report should compose `fetch()` with
-        `D3toolsDatasetPersistenceAdapter` explicitly.
+        `save_to_d3dataset()` explicitly.
 
         Args:
             request: Complete provider-independent selection and delivery request.
-            destination: d3tools-compatible object exposing `write_data()`.
+            destination: d3tools dataset receiving the downloaded items.
             mapper: Optional destination-specific item mapping, including exploded
                 forecast valid-time persistence.
 
@@ -100,12 +99,7 @@ class SourceAdapter(ABC):
             PersistenceError: If item mapping, writing, or payload cleanup fails.
         """
         result = self.fetch(request)
-        persistence = D3toolsDatasetPersistenceAdapter(
-            destination,
-            mapper=mapper,
-        )
-        with result:
-            persistence.persist(result)
+        save_to_d3dataset(result, destination, mapper)
         return None
 
     @abstractmethod

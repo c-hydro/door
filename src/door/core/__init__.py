@@ -27,10 +27,10 @@ from .errors import (
 )
 from .request import DeliveryRepresentation, DownloadRequest
 from .persistence import (
-    D3toolsDatasetPersistenceAdapter,
-    ItemWritePlan,
+    DatasetItemMapper,
     PersistenceReport,
-    default_item_write_plan,
+    default_dataset_mapping,
+    save_to_d3dataset,
 )
 from .items import (
     DataIdentity,
@@ -63,7 +63,7 @@ __all__ = [
     "CredentialMechanism",
     "DataContentError",
     "DataValidationError",
-    "D3toolsDatasetPersistenceAdapter",
+    "DatasetItemMapper",
     "DecodeError",
     "DataIdentity",
     "DataItem",
@@ -77,7 +77,6 @@ __all__ = [
     "EnsembleKind",
     "ForecastDataItem",
     "ForecastIdentity",
-    "ItemWritePlan",
     "MonitoringDataItem",
     "MonitoringIdentity",
     "PersistenceError",
@@ -98,5 +97,6 @@ __all__ = [
     "TransportError",
     "UnsupportedRepresentationError",
     "WarningEvent",
-    "default_item_write_plan",
+    "default_dataset_mapping",
+    "save_to_d3dataset",
 ]

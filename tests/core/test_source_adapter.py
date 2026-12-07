@@ -4,7 +4,7 @@ import datetime as dt
 
 import pytest
 
-from d3tools.timestepping import TimeRange
+from d3tools.timestepping import Day, TimeRange
 from door.core import (
     AbsenceEvent,
     AbsenceReason,
@@ -281,7 +281,8 @@ class TestSourceAdapterBoundary:
         assert len(destination.writes) == 1
         payload, time, metadata, tags = destination.writes[0]
         assert payload == b"monitoring"
-        assert time == dt.datetime(2024, 1, 1)
+        assert isinstance(time, Day)
+        assert time.start == dt.datetime(2024, 1, 1)
         assert metadata == {"provider": "synthetic"}
         assert tags["variable"] == "rain"
 
