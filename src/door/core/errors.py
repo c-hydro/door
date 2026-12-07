@@ -1,0 +1,53 @@
+"""Typed errors raised by the provider-independent download contract."""
+
+
+class DOORError(Exception):
+    """Base class for errors intentionally exposed by DOOR."""
+
+
+class ConfigurationError(DOORError):
+    """Raised when downloader construction or static configuration is invalid."""
+
+
+class RequestValidationError(DOORError):
+    """Raised when a download request is invalid for the selected source."""
+
+
+class UnsupportedRepresentationError(RequestValidationError):
+    """Raised when a source cannot produce the requested representation."""
+
+
+class ProviderError(DOORError):
+    """Base class for failures encountered while accessing provider data."""
+
+
+class AuthenticationError(ProviderError):
+    """Raised when credentials are missing, invalid, or rejected."""
+
+
+class AuthorizationError(ProviderError):
+    """Raised when valid credentials lack permission for requested data."""
+
+
+class TransportError(ProviderError):
+    """Raised when provider communication fails after the retry policy is exhausted."""
+
+
+class DataContentError(ProviderError):
+    """Base class for provider content that cannot become a valid data item."""
+
+
+class DecodeError(DataContentError):
+    """Raised when retrieved provider content cannot be decoded."""
+
+
+class DataValidationError(DataContentError):
+    """Raised when decoded provider content violates the expected contract."""
+
+
+class PersistenceError(DOORError):
+    """Raised when a persistence adapter cannot write or catalogue an item."""
+
+
+class ResultClosedError(DOORError, RuntimeError):
+    """Raised when a caller uses a result or lazy item after its lifecycle ends."""

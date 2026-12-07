@@ -1,0 +1,70 @@
+"""Tests for the core typed-error hierarchy."""
+
+import pytest
+
+from door.core import (
+    AuthenticationError,
+    AuthorizationError,
+    ConfigurationError,
+    DataContentError,
+    DataValidationError,
+    DecodeError,
+    DOORError,
+    PersistenceError,
+    ProviderError,
+    RequestValidationError,
+    ResultClosedError,
+    TransportError,
+    UnsupportedRepresentationError,
+)
+
+
+@pytest.mark.parametrize(
+    "error_type",
+    [
+        AuthenticationError,
+        AuthorizationError,
+        ConfigurationError,
+        DataValidationError,
+        DecodeError,
+        PersistenceError,
+        RequestValidationError,
+        ResultClosedError,
+        TransportError,
+        UnsupportedRepresentationError,
+    ],
+)
+def test_all_public_contract_errors_share_door_base(error_type):
+    """Every intentional contract failure can be caught as a DOOR error."""
+    assert issubclass(error_type, DOORError)
+
+
+@pytest.mark.parametrize(
+    "error_type",
+    [
+        AuthenticationError,
+        AuthorizationError,
+        DataValidationError,
+        DecodeError,
+        TransportError,
+    ],
+)
+def test_provider_operation_errors_share_provider_base(error_type):
+    """Provider failures remain distinct from request and persistence failures."""
+    assert issubclass(error_type, ProviderError)
+
+
+@pytest.mark.parametrize("error_type", [DataValidationError, DecodeError])
+def test_content_errors_share_content_base(error_type):
+    """Decode and validation failures can be handled as content failures."""
+    assert issubclass(error_type, DataContentError)
+
+
+def test_unsupported_representation_is_a_request_validation_error():
+    """An unsupported delivery representation is invalid before retrieval."""
+    assert issubclass(UnsupportedRepresentationError, RequestValidationError)
+
+
+def test_closed_result_error_is_also_a_runtime_error():
+    """Lifecycle misuse retains the conventional runtime-error category."""
+    assert issubclass(ResultClosedError, RuntimeError)
