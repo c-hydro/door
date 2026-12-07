@@ -49,8 +49,20 @@ class ICONDownloader(URLDownloader):
         self.frc_steps = None
         self.frc_time_range = None
 
-    def check_options(self, options: dict) -> dict:
-        super().check_options(options)
+    def check_options(self, options: dict | None = None) -> dict:
+        """Validate ICON options and constrain the supported forecast horizon.
+
+        Args:
+            options: User overrides merged with independent copies of the ICON
+                defaults. `None` selects all defaults.
+
+        Returns:
+            Checked options with `frc_max_step` limited to 180 hours.
+
+        Raises:
+            TypeError: If `options` is not a mapping or `None`.
+        """
+        options = super().check_options(options)
 
         # also check that we are not asking for too many forecast steps
         if options['frc_max_step'] > 180:

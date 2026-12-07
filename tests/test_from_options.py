@@ -1,5 +1,7 @@
 """Tests for DOORDownloader.from_options factory behavior."""
 
+from copy import deepcopy
+
 import pytest
 
 from door.base_downloaders import DOORDownloader
@@ -16,6 +18,23 @@ class _TestDownloader(DOORDownloader):
 
     def _get_data_ts(self, time_range, space_bounds, tmp_path):
         return []
+
+
+class _OptionsDownloader(DOORDownloader):
+    source = "__options_test_source__"
+    default_options = {
+        "nested": {"values": []},
+        "labels": ["default"],
+        "workflow_object": None,
+    }
+
+    def _get_data_ts(self, time_range, space_bounds, tmp_path):
+        return []
+
+
+class _WorkflowObject:
+    def get_key(self):
+        return "test-key"
 
 
 class TestDoorDownloaderFromOptions:
@@ -112,3 +131,83 @@ class TestDoorDownloaderFromOptions:
                 required_arg="A",
                 options="invalid",
             )
+
+    def test_from_options_does_not_mutate_nested_options(self):
+        source_cfg = {
+            "source": "__options_test_source__",
+            "options": {
+                "nested": {"values": ["configured"]},
+                "labels": ["custom"],
+            },
+        }
+        original_cfg = deepcopy(source_cfg)
+
+        downloader = DOORDownloader.from_options(source_cfg)
+        downloader.nested["values"].append("runtime")
+        downloader.labels.append("runtime")
+
+        assert source_cfg == original_cfg
+
+
+class TestDoorDownloaderOptions:
+    """Test deterministic option validation and instance isolation."""
+
+    def test_none_returns_fresh_nested_defaults(self):
+        downloader = _OptionsDownloader()
+
+        first = downloader.check_options()
+        second = downloader.check_options()
+        first["nested"]["values"].append("changed")
+        first["labels"].append("changed")
+
+        assert second == _OptionsDownloader.default_options
+        assert _OptionsDownloader.default_options["nested"]["values"] == []
+        assert _OptionsDownloader.default_options["labels"] == ["default"]
+
+    def test_overrides_do_not_mutate_caller_mapping(self):
+        downloader = _OptionsDownloader()
+        supplied = {
+            "nested": {"values": ["configured"]},
+            "labels": ["custom"],
+        }
+        original = deepcopy(supplied)
+
+        checked = downloader.check_options(supplied)
+        checked["nested"]["values"].append("runtime")
+        checked["labels"].append("runtime")
+
+        assert supplied == original
+
+    def test_set_options_keeps_instance_state_independent(self):
+        supplied = {"nested": {"values": ["configured"]}}
+        first = _OptionsDownloader()
+        second = _OptionsDownloader()
+
+        first.set_options(supplied)
+        second.set_options(None)
+        first.nested["values"].append("runtime")
+
+        assert supplied == {"nested": {"values": ["configured"]}}
+        assert second.nested["values"] == []
+        assert _OptionsDownloader.default_options["nested"]["values"] == []
+
+    def test_unknown_options_are_warned_and_ignored(self, caplog):
+        downloader = _OptionsDownloader()
+
+        checked = downloader.check_options({"unknown": "value"})
+
+        assert "unknown" not in checked
+        assert "Unknown option unknown will be ignored" in caplog.text
+
+    @pytest.mark.parametrize("options", ["invalid", ["invalid"], 1])
+    def test_check_options_rejects_non_mapping_values(self, options):
+        with pytest.raises(TypeError, match="'options' must be a mapping or None"):
+            _OptionsDownloader().check_options(options)
+
+    def test_dataset_like_workflow_objects_retain_identity(self):
+        workflow_object = _WorkflowObject()
+        downloader = _OptionsDownloader()
+
+        checked = downloader.check_options({"workflow_object": workflow_object})
+
+        assert checked["workflow_object"] is workflow_object

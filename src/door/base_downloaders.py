@@ -1,3 +1,5 @@
+from collections.abc import Mapping
+from copy import deepcopy
 from typing import Optional, Iterable, Sequence
 import logging
 from abc import ABC, ABCMeta, abstractmethod
@@ -42,9 +44,29 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
 
     ## CLASS METHODS FOR FACTORY
     @classmethod
-    def from_options(cls, source: dict|str|None, *args, **kwargs) -> 'DOORDownloader':
-        if isinstance(source, dict):
-            init_options = source.copy()
+    def from_options(cls, source: Mapping|str|None, *args, **kwargs) -> 'DOORDownloader':
+        """Build a downloader from a source name or configuration mapping.
+
+        Args:
+            source: Registered source name, downloader configuration mapping, or
+                `None` when the class defines its own source.
+            *args: Positional arguments forwarded to the selected downloader.
+            **kwargs: Configuration values merged over a source mapping and forwarded
+                to the selected downloader.
+
+        Returns:
+            Configured downloader for the resolved source.
+
+        Raises:
+            TypeError: If `source` or the nested `options` value has an invalid type.
+            ValueError: If no source is specified or the source is not registered.
+
+        Note:
+            The supplied mappings are not mutated. Bounds, destination, and runtime
+            options are applied after the downloader is constructed.
+        """
+        if isinstance(source, Mapping):
+            init_options = dict(source)
             init_options.update(kwargs)
             source = init_options.pop('source', None)
         elif isinstance(source, str) or source is None:
@@ -65,7 +87,7 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
         
         if bdo['options'] is None:
             bdo['options'] = {}
-        if not isinstance(bdo['options'], dict):
+        if not isinstance(bdo['options'], Mapping):
             raise TypeError("'options' must be a mapping")
 
         downloader = Subclass(*args, **init_options)
@@ -252,33 +274,80 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
         else:
             raise ValueError(f'Frequency {freq} not supported')
 
-    def check_options(self, options: Optional[dict] = None) -> dict:
+    @staticmethod
+    def _copy_option_value(value):
+        """Copy option containers while retaining built dataset-like objects."""
+        if hasattr(value, 'get_key'):
+            return value
+        if isinstance(value, dict):
+            return {
+                key: DOORDownloader._copy_option_value(item)
+                for key, item in value.items()
+            }
+        if isinstance(value, list):
+            return [DOORDownloader._copy_option_value(item) for item in value]
+        if isinstance(value, tuple):
+            return tuple(DOORDownloader._copy_option_value(item) for item in value)
+        if isinstance(value, set):
+            return {DOORDownloader._copy_option_value(item) for item in value}
+        return deepcopy(value)
+
+    def check_options(self, options: Optional[Mapping] = None) -> dict:
+        """Merge downloader options with independent copies of their defaults.
+
+        Args:
+            options: User overrides. Unknown keys are ignored with a warning. `None`
+                selects the complete default configuration.
+
+        Returns:
+            A new dictionary containing copied defaults and accepted overrides. Nested
+            containers are copied, while built dataset-like workflow objects exposing
+            `get_key()` retain their identity.
+
+        Raises:
+            TypeError: If `options` is not a mapping or `None`.
+
+        Note:
+            Neither `default_options` nor the supplied mapping is mutated.
         """
-        Check options and set defaults.
-        """
+        checked = {
+            key: self._copy_option_value(value)
+            for key, value in self.default_options.items()
+        }
         if options is None:
-            return self.default_options
-        for key, value in self.default_options.items():
-            if key not in options:
-                options[key] = value
+            return checked
+        if not isinstance(options, Mapping):
+            raise TypeError("'options' must be a mapping or None")
 
-        keys_to_delete = []
-        for key in options:
-            if key not in self.default_options:
-                logging.warning(f'Unknown option {key} will be ignored')
-                keys_to_delete.append(key)
-        for key in keys_to_delete:
-            del options[key]
-
-        return options
-
-    def set_options(self, options: dict) -> None:
-        options = self.check_options(options)
         for key, value in options.items():
+            if key not in self.default_options:
+                self.log.warning(f'Unknown option {key} will be ignored')
+                continue
+            checked[key] = self._copy_option_value(value)
+
+        return checked
+
+    def set_options(self, options: Optional[Mapping] = None) -> None:
+        """Validate options and apply them to this downloader.
+
+        Args:
+            options: User overrides merged with the downloader defaults. `None` applies
+                fresh copies of all defaults.
+
+        Raises:
+            TypeError: If `options` is not a mapping or `None`.
+
+        Note:
+            This method sets one instance attribute per accepted option. If `variables`
+            is present, it also delegates variable validation and normalisation to
+            `set_variables()`.
+        """
+        checked = self.check_options(options)
+        for key, value in checked.items():
             setattr(self, key, value)
         
-        if 'variables' in options:
-            variables = options['variables']
+        if 'variables' in checked:
+            variables = checked['variables']
             self.set_variables(variables)
 
     def set_product(self, product: str) -> None:
