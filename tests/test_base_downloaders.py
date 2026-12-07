@@ -5,7 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from d3tools import spatial as sp
 from d3tools import timestepping as ts
+from d3tools.data import Dataset
 from door.base_downloaders import DOORDownloader
 
 
@@ -65,6 +67,158 @@ def _configured_downloader(downloader_class=_TimeDownloader):
     downloader.bounds = SimpleNamespace(bbox=(0.0, 0.0, 1.0, 1.0))
     downloader.destination = object()
     return downloader
+
+
+class TestDoorDownloaderSpatialConfiguration:
+    """Test supported spatial-bound forms and configuration reuse."""
+
+    def test_existing_bounding_box_is_retained(self):
+        downloader = _TimeDownloader()
+        bounds = sp.BoundingBox(1, 2, 3, 4)
+
+        downloader.set_bounds(bounds)
+
+        assert downloader.bounds is bounds
+
+    @pytest.mark.parametrize("coordinates", [[1, 2, 3, 4], (1, 2, 3, 4)])
+    def test_coordinate_sequence_creates_bounding_box(self, coordinates):
+        downloader = _TimeDownloader()
+
+        downloader.set_bounds(coordinates)
+
+        assert downloader.bounds.bbox == (1.0, 2.0, 3.0, 4.0)
+
+    def test_raster_path_uses_bounding_box_factory(self, monkeypatch):
+        downloader = _TimeDownloader()
+        expected = sp.BoundingBox(1, 2, 3, 4)
+        received = []
+
+        def from_file(path):
+            received.append(path)
+            return expected
+
+        monkeypatch.setattr(sp.BoundingBox, "from_file", staticmethod(from_file))
+
+        downloader.set_bounds("bounds.tif")
+
+        assert received == ["bounds.tif"]
+        assert downloader.bounds is expected
+
+    def test_dataset_uses_bounding_box_factory(self, monkeypatch):
+        downloader = _TimeDownloader()
+        dataset = Dataset.from_options({"path": "/tmp", "filename": "data.tif"})
+        expected = sp.BoundingBox(1, 2, 3, 4)
+        received = []
+
+        def from_dataset(value):
+            received.append(value)
+            return expected
+
+        monkeypatch.setattr(sp.BoundingBox, "from_dataset", staticmethod(from_dataset))
+
+        downloader.set_bounds(dataset)
+
+        assert received == [dataset]
+        assert downloader.bounds is expected
+
+    def test_dataset_conversion_error_is_chained(self, monkeypatch):
+        downloader = _TimeDownloader()
+        dataset = Dataset.from_options({"path": "/tmp", "filename": "data.tif"})
+
+        def from_dataset(value):
+            raise RuntimeError("cannot inspect dataset")
+
+        monkeypatch.setattr(sp.BoundingBox, "from_dataset", staticmethod(from_dataset))
+
+        with pytest.raises(ValueError, match="derive bounds") as error:
+            downloader.set_bounds(dataset)
+
+        assert isinstance(error.value.__cause__, RuntimeError)
+
+    def test_none_retains_preconfigured_bounds(self):
+        downloader = _TimeDownloader()
+        expected = sp.BoundingBox(1, 2, 3, 4)
+        downloader.bounds = expected
+
+        downloader.set_bounds(None)
+
+        assert downloader.bounds is expected
+
+    def test_malformed_coordinate_sequence_is_rejected(self):
+        downloader = _TimeDownloader()
+
+        with pytest.raises(ValueError, match="exactly four"):
+            downloader.set_bounds([1, 2, 3])
+
+    def test_unsupported_bounds_are_rejected(self):
+        downloader = _TimeDownloader()
+
+        with pytest.raises(TypeError, match="must be a BoundingBox"):
+            downloader.set_bounds(object())
+
+
+class TestDoorDownloaderDestinationConfiguration:
+    """Test supported destination forms and configuration reuse."""
+
+    def test_existing_dataset_is_retained(self):
+        downloader = _TimeDownloader()
+        destination = Dataset.from_options(
+            {"path": "/tmp", "filename": "output.tif"}
+        )
+
+        downloader.set_destination(destination)
+
+        assert downloader.destination is destination
+
+    def test_path_is_split_into_dataset_options(self, monkeypatch):
+        downloader = _TimeDownloader()
+        expected = object()
+        received = []
+
+        def from_options(options):
+            received.append(options)
+            return expected
+
+        monkeypatch.setattr(Dataset, "from_options", staticmethod(from_options))
+
+        downloader.set_destination("output/data.tif")
+
+        assert received == [{"path": "output", "filename": "data.tif"}]
+        assert downloader.destination is expected
+
+    def test_mapping_is_copied_before_dataset_creation(self, monkeypatch):
+        downloader = _TimeDownloader()
+        options = {"path": "output", "filename": "data.tif"}
+        expected = object()
+        received = []
+
+        def from_options(value):
+            received.append(value)
+            value["filename"] = "changed.tif"
+            return expected
+
+        monkeypatch.setattr(Dataset, "from_options", staticmethod(from_options))
+
+        downloader.set_destination(options)
+
+        assert received == [{"path": "output", "filename": "changed.tif"}]
+        assert options == {"path": "output", "filename": "data.tif"}
+        assert downloader.destination is expected
+
+    def test_none_retains_preconfigured_destination(self):
+        downloader = _TimeDownloader()
+        expected = object()
+        downloader.destination = expected
+
+        downloader.set_destination(None)
+
+        assert downloader.destination is expected
+
+    def test_unsupported_destination_is_rejected(self):
+        downloader = _TimeDownloader()
+
+        with pytest.raises(TypeError, match="must be a d3tools Dataset"):
+            downloader.set_destination(object())
 
 
 class TestDoorDownloaderTimeRangeValidation:

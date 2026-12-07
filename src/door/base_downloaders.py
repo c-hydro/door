@@ -112,38 +112,85 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
         elif hasattr(cls, 'source'):
             return cls.source
 
-    def set_bounds(self, bounds: None|sp.BoundingBox|list[float]|tuple[float]|Dataset) -> None:
-        """
-        Set the bounds of the data to download.
+    def set_bounds(
+        self,
+        bounds: None | sp.BoundingBox | list[float] | tuple[float] | Dataset | str,
+    ) -> None:
+        """Configure the spatial bounds used by this downloader.
+
+        Args:
+            bounds: Existing d3tools bounding box, four-value sequence in
+                left/bottom/right/top order, raster file path, d3tools dataset, or
+                `None` to retain the currently configured bounds.
+
+        Raises:
+            TypeError: If `bounds` is not one of the supported forms.
+            ValueError: If a coordinate sequence is malformed or bounds cannot be
+                derived from a d3tools dataset.
+
+        Note:
+            Existing `BoundingBox` objects are retained by identity.
         """
         if bounds is None:
             return
+        elif isinstance(bounds, sp.BoundingBox):
+            _bounds = bounds
         elif isinstance(bounds, (list, tuple)):
-            _bounds = sp.BoundingBox(*bounds)
+            if len(bounds) != 4:
+                raise ValueError("'bounds' must contain exactly four coordinates")
+            try:
+                _bounds = sp.BoundingBox(*bounds)
+            except (TypeError, ValueError) as error:
+                raise ValueError("Invalid bounding-box coordinates") from error
         elif isinstance(bounds, str):
             _bounds = sp.BoundingBox.from_file(bounds)
-        else:
+        elif isinstance(bounds, Dataset):
             try:
                 _bounds = sp.BoundingBox.from_dataset(bounds)
-            except:
-                raise ValueError('Invalid bounds')
+            except Exception as error:
+                raise ValueError("Could not derive bounds from the dataset") from error
+        else:
+            raise TypeError(
+                "'bounds' must be a BoundingBox, four-value sequence, raster path, "
+                "d3tools Dataset, or None"
+            )
 
         self.bounds = _bounds
 
-    def set_destination(self, destination: Dataset|dict|str|None) -> None:
-        """
-        Set the destination of the data to download.
+    def set_destination(
+        self,
+        destination: Dataset | Mapping | str | None,
+    ) -> None:
+        """Configure the d3tools dataset receiving downloaded data.
+
+        Args:
+            destination: Existing d3tools dataset, dataset configuration mapping,
+                local path string, or `None` to retain the configured destination.
+
+        Raises:
+            TypeError: If `destination` is not one of the supported forms.
+
+        Note:
+            Existing `Dataset` objects are retained by identity. Mappings are copied
+            before being passed to the d3tools dataset factory.
         """
         if destination is None:
             return
+        elif isinstance(destination, Dataset):
+            _destination = destination
         elif isinstance(destination, str):
             path = os.path.dirname(destination)
             filename = os.path.basename(destination)
-            destination = Dataset.from_options({'path': path, 'filename': filename})
-        elif isinstance(destination, dict):
-            destination = Dataset.from_options(destination)
-        
-        self.destination = destination
+            _destination = Dataset.from_options({'path': path, 'filename': filename})
+        elif isinstance(destination, Mapping):
+            _destination = Dataset.from_options(dict(destination))
+        else:
+            raise TypeError(
+                "'destination' must be a d3tools Dataset, configuration mapping, "
+                "path string, or None"
+            )
+
+        self.destination = _destination
 
     def get_data(self,
                  time_range: ts.TimeRange|Sequence[dt.datetime],
