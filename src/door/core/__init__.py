@@ -46,6 +46,7 @@ from .result import (
     ResultEvent,
     WarningEvent,
 )
+from .source import SourceAdapter
 
 __all__ = [
     "AuthenticationError",
@@ -82,6 +83,7 @@ __all__ = [
     "ResultEvent",
     "ResultStateError",
     "SourceCapabilities",
+    "SourceAdapter",
     "SupportStatus",
     "TimeModel",
     "TransportError",
