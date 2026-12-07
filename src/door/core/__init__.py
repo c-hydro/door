@@ -1,5 +1,14 @@
 """Provider-independent contracts for retrieving and delivering data."""
 
+from .capabilities import (
+    CredentialMechanism,
+    ProductCapabilities,
+    QualifierCapability,
+    RepresentationCapabilities,
+    SourceCapabilities,
+    SupportStatus,
+    TimeModel,
+)
 from .errors import (
     AuthenticationError,
     AuthorizationError,
@@ -44,6 +53,7 @@ __all__ = [
     "AbsenceReason",
     "AuthorizationError",
     "ConfigurationError",
+    "CredentialMechanism",
     "DataContentError",
     "DataValidationError",
     "DecodeError",
@@ -62,12 +72,18 @@ __all__ = [
     "MonitoringDataItem",
     "MonitoringIdentity",
     "PersistenceError",
+    "ProductCapabilities",
     "ProviderError",
     "PublicationState",
+    "QualifierCapability",
+    "RepresentationCapabilities",
     "RequestValidationError",
     "ResultClosedError",
     "ResultEvent",
     "ResultStateError",
+    "SourceCapabilities",
+    "SupportStatus",
+    "TimeModel",
     "TransportError",
     "UnsupportedRepresentationError",
     "WarningEvent",
