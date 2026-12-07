@@ -89,9 +89,22 @@ class VIIRSMODISDownloader(CMRDownloader):
     
     def get_layers_from_hdf5(self,
                              hdf5_file: str,
-                             layer_ids: list[int]) -> dict['gdal.Dataset']:
-        """
-        Get the layers from an HDF5 file.
+                             layer_ids: list[int]) -> dict[int, object]:
+        """Open selected HDF5 layers as configured GDAL datasets.
+
+        Args:
+            hdf5_file: HDF5 file containing the requested subdatasets.
+            layer_ids: Integer positions of the subdatasets to open.
+
+        Returns:
+            Mapping from each requested layer position to its open GDAL dataset.
+
+        Raises:
+            ImportError: If the optional GDAL bindings are unavailable.
+
+        Note:
+            The return annotation deliberately avoids importing the optional GDAL
+            package at module import time.
         """
         from osgeo import gdal
 
