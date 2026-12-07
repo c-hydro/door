@@ -413,7 +413,7 @@ documented (`GSMAP` is a clearer public key than `JAXA`). Entry points are worth
 considering only if external source plugins are a genuine requirement; a simple internal
 registry is easier initially.
 
-### Layer 3: persistence adapters
+### Layer 3: persistence integration
 
 Persistence should consume `DataItem`s. Provide at least:
 
@@ -654,8 +654,10 @@ In summary, range requests produce a context-managed single-pass streaming resul
 expected absence is represented by structured events while operational and content
 failures raise typed exceptions; monitoring and forecast items share a base but use
 explicit specialised types; result and item ownership governs lazy payloads and temporary
-files; and a separate d3tools persistence adapter supports both direct Python use and the
-existing `get_data()` compatibility path.
+files; and the separate `save_to_d3dataset()` function supports both direct Python use
+and the existing `get_data()` compatibility path. Its default mapping preserves
+monitoring `TimeStep` values so each destination `Dataset` applies its own
+`time_signature`.
 
 DOOR retains `source`, `product`, and plural `variables`, augmented by validated identity
 qualifiers and explicit delivery representations. DOOR may perform declared,

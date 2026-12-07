@@ -21,7 +21,7 @@ The provider-independent core now includes:
 - typed request, provider, content, lifecycle, and persistence errors;
 - static source, product, qualifier, representation, credential, and support metadata;
 - a `SourceAdapter` boundary that validates before constructing a lazy result;
-- a separate d3tools-compatible persistence adapter with partial reports and injectable
+- a separate `save_to_d3dataset()` function with partial reports and injectable
   destination mapping; and
 - a request-based `SourceAdapter.get_data()` compatibility convenience that composes the
   same `fetch()` and persistence paths and continues returning `None`.
@@ -121,10 +121,10 @@ ensemble identity. Deterministic forecast products still use an explicit determi
 ensemble identity. Free-form metadata does not substitute for these fields.
 
 `DataItem` will initially live in DOOR. Its identity portion should be immutable,
-provider-client independent, and straightforward for a d3tools persistence adapter to
-consume. After concrete DOOR, DAM, and DRYES use cases establish a stable common subset,
-that subset may be added to a later d3tools 3.x release. `DownloadRequest`,
-`DownloadResult`, provider events, and provider errors remain DOOR concepts.
+provider-client independent, and straightforward for d3tools persistence to consume.
+After concrete DOOR, DAM, and DRYES use cases establish a stable common subset, that
+subset may be added to a later d3tools 3.x release. `DownloadRequest`, `DownloadResult`,
+provider events, and provider errors remain DOOR concepts.
 
 ## Absence, failure, and partial progress
 
@@ -141,22 +141,31 @@ defects raise typed exceptions.
 Successful items may coexist with warnings and expected-absence events. Fatal failures
 are not downgraded to events to manufacture a successful partial result. If streaming
 persistence has already written earlier items when a later failure occurs, those writes
-remain successful and are not rolled back. The result summary, persistence report, and
-logs must make that partial operational outcome visible.
+remain successful and are not rolled back. The result summary records partial provider
+progress; persistence failures additionally carry a partial persistence report.
 
 ## Persistence and compatibility
 
-Persistence is a separate adapter or function consuming a result and a d3tools
-`Dataset`. It returns a persistence report and raises persistence-specific errors.
-Provider results do not contain destination-write failures, and source adapters do not
-write destinations directly.
+Persistence is the separate `save_to_d3dataset(result, destination, map_item)` function.
+It consumes a result and a d3tools `Dataset`, returns a persistence report, and raises
+persistence-specific errors. The optional mapping callback returns keyword arguments
+for `Dataset.write_data()`. Provider results do not contain destination-write failures,
+and source adapters do not implement destination-writing logic.
+
+The default mapping passes a monitoring item's concrete `TimeStep` to the dataset
+unchanged, allowing the dataset's `time_signature` to choose the storage key. It keys a
+forecast run cube by issue time while retaining issue, valid, lead, and ensemble
+identity in destination arguments. Generic range items and exploded forecast storage
+require an explicit mapping callback. The persistence function owns the result context
+and closes each item after its write attempt.
 
 The existing `get_data()` operation remains a compatibility convenience during
 migration. It translates existing time, bounds, destination, and option forms into a
 request, calls the same `fetch()` implementation used by direct Python callers, and
-passes the result to the d3tools persistence adapter. It initially continues returning
-`None`, logs structured absence events, and propagates typed provider and persistence
-failures.
+passes the result to `save_to_d3dataset()`. It initially continues returning `None`,
+performs no write for structured absence events, and propagates typed provider and
+persistence failures. Workflow-facing event logging belongs to the later legacy and JSON
+translation layer.
 
 Existing `source`, `product`, `variables`, aggregation, and destination-tag options may
 be translated where their meaning is unambiguous. The migration will explicitly
@@ -187,7 +196,7 @@ belong to an explicit discovery operation rather than static capabilities.
 ## Implementation order
 
 The smallest coherent contract, synthetic monitoring and forecast tests, and separate
-d3tools persistence adapter are complete. The next implementation phase makes the core
-releasable before migrating one simple monitoring source. Source-by-source migration does
-not precede lazy registration, constructor side-effect removal, and the shared transport
-decisions required by that source.
+d3tools persistence function are complete. The next implementation phase makes the core
+releasable before migrating one simple monitoring source. Source-by-source migration
+does not precede lazy registration, constructor side-effect removal, and the shared
+transport decisions required by that source.
