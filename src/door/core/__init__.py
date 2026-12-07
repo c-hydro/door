@@ -15,6 +15,7 @@ from .errors import (
     TransportError,
     UnsupportedRepresentationError,
 )
+from .request import DeliveryRepresentation, DownloadRequest
 
 __all__ = [
     "AuthenticationError",
@@ -23,6 +24,8 @@ __all__ = [
     "DataContentError",
     "DataValidationError",
     "DecodeError",
+    "DeliveryRepresentation",
+    "DownloadRequest",
     "DOORError",
     "PersistenceError",
     "ProviderError",
