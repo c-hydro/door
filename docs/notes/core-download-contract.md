@@ -1,11 +1,40 @@
 # Core download contract
 
-Status: approved by the maintainer on 2026-12-07; implementation pending.
+Status: approved by the maintainer on 2026-12-07; core implementation complete,
+provider and legacy-workflow migration pending.
 
-This note resolves the contract-design gate for the future `DownloadRequest`,
-`DataItem`, `DownloadResult`, source-capability, error, and persistence APIs. The names
-remain provisional until implementation, but the behaviour described here is the design
-target. Contract tests with synthetic adapters must precede source migration.
+This note resolves the contract-design gate for `DownloadRequest`, `DataItem`,
+`DownloadResult`, source-capability, error, and persistence APIs. The behaviour described
+here is implemented under `door.core` and proven with synthetic monitoring and forecast
+adapters. No real provider has been migrated to the contract yet.
+
+## Implementation status
+
+The provider-independent core now includes:
+
+- immutable request and delivery-representation shells that defensively copy caller
+  selections;
+- monitoring and forecast identity types, explicit ensemble identity, and closeable data
+  items;
+- a context-managed, single-pass streaming result that owns staging storage, collects
+  absence and warning events, and reports partial progress;
+- typed request, provider, content, lifecycle, and persistence errors;
+- static source, product, qualifier, representation, credential, and support metadata;
+- a `SourceAdapter` boundary that validates before constructing a lazy result;
+- a separate d3tools-compatible persistence adapter with partial reports and injectable
+  destination mapping; and
+- a request-based `SourceAdapter.get_data()` compatibility convenience that composes the
+  same `fetch()` and persistence paths and continues returning `None`.
+
+Focused tests exercise the complete core recursively, including synthetic monitoring and
+forecast adapters. Public definitions under `door.core` have Google-style docstrings
+checked against their implementations and tests.
+
+The request-based compatibility method does not yet translate the existing legacy
+`get_data(time_range, bounds, destination, options)` signature or JSON configuration.
+That translation belongs to the workflow-facing migration layer after a real source uses
+the core. Lazy source registration, optional dependency isolation, transport hardening,
+and provider migration also remain pending.
 
 ## Responsibility boundary
 
@@ -157,7 +186,8 @@ belong to an explicit discovery operation rather than static capabilities.
 
 ## Implementation order
 
-The first implementation work is limited to the smallest coherent contract and focused
-contract tests using synthetic monitoring and forecast adapters. It is followed by one
-simple monitoring source and the separate d3tools persistence adapter. Source-by-source
-migration and transport redesign do not precede those tests.
+The smallest coherent contract, synthetic monitoring and forecast tests, and separate
+d3tools persistence adapter are complete. The next implementation phase makes the core
+releasable before migrating one simple monitoring source. Source-by-source migration does
+not precede lazy registration, constructor side-effect removal, and the shared transport
+decisions required by that source.

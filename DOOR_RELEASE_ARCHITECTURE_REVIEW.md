@@ -35,13 +35,12 @@ exceptions, and source rewrites. It should be mined selectively, not merged whol
 it adds roughly 6,600 lines, has no new tests beyond the existing seven factory tests,
 and still inherits several packaging and import problems.
 
-The `architecture_restructure` branch now provides a deliberately stabilised starting
-point for the contract work. This did not attempt to harden every transport or source.
-It made the shared base behaviour predictable, added characterisation tests, and removed
-execution-stopping/import-time hazards that would otherwise obscure the redesign. The
-next step is a contract-design decision, not source-by-source repair.
+The `architecture_restructure` branch now provides a deliberately stabilised base and an
+implemented provider-independent core contract. This did not attempt to harden every
+transport or migrate a real source. The next work is to make the core releasable and then
+prove it with one simple monitoring provider, not to repair every source in parallel.
 
-## Current status after minimal stabilisation
+## Current status after stabilisation and core-contract implementation
 
 The following pre-architecture work is complete on `architecture_restructure`:
 
@@ -63,10 +62,18 @@ The following pre-architecture work is complete on `architecture_restructure`:
 - the VIIRS/MODIS optional-GDAL annotation no longer contains an undefined name or force
   an import-time GDAL dependency.
 
-The active suite now has **117 passing tests**. A focused Ruff undefined-name audit
-(`F821`, `F822`, and `F823`) passes, `git diff --check` passes, and `import door` still
-registers the same 20 source keys. This is a stable design baseline, not evidence that
-the registered sources are release-ready.
+The provider-independent `door.core` package now implements requests, delivery
+representations, monitoring and forecast item identity, streaming results, structured
+events, typed errors, static source capabilities, the source-adapter boundary, d3tools
+persistence, and request-based `get_data()` composition. Synthetic adapters prove both
+monitoring and forecast identity without provider access. Real sources and the existing
+JSON workflow schema have not yet been migrated.
+
+The active suite now has **311 passing tests**. Focused Ruff checks for `door.core` and
+its tests pass, every public core definition has a docstring, `git diff --check` passes,
+and `import door` still registers the same 20 source keys. Package-wide Ruff continues
+to report known legacy findings outside the new core. This is a tested contract baseline,
+not evidence that registered sources are release-ready.
 
 ## Scope and evidence
 
@@ -609,12 +616,13 @@ resource lifecycle, completeness, import safety, and execution-stopping hazards.
 Transport hardening and source-specific fixes were deferred because implementing them
 inside the old abstraction would create throwaway work.
 
-### Phase 1B: decide and implement the new core contract
+### Phase 1B: decide and implement the new core contract — complete
 
-Before writing the abstraction, agree the unresolved decisions in **Next contract-design
-gate**. Then implement the smallest coherent request/item/result and typed-error model,
-using d3tools' public time and spatial concepts. Add contract tests before migrating a
-provider.
+The approved contract is implemented in `door.core` using d3tools' public time and
+spatial concepts. Focused tests cover request, item, streaming result, lifecycle, event,
+error, capability, provider-adapter, persistence, and compatibility-composition
+semantics. Synthetic monitoring and forecast adapters prove the boundary before a real
+provider migration.
 
 ### Phase 1C: make the new core releasable
 
@@ -628,8 +636,8 @@ provider.
 
 ### Phase 2: d3tools 3 integration
 
-1. Implement the thin workflow/persistence layer inside DOOR after the core result
-   contract is established; it should consume the same source results as Python callers.
+1. Extend the implemented d3tools persistence and request-based `get_data()` composition
+   with translation from the existing legacy method signature and JSON configuration.
 2. Test all stable JSON examples with object construction and a mocked execution.
 3. Define completeness and `get_last_ts()` semantics for variables, tiles, preliminary
    states, and aggregation variants.
@@ -656,9 +664,10 @@ output partitioning, while general analytical processing remains in DAM. `DataIt
 starts in DOOR and may contribute a smaller common abstraction to a later d3tools 3.x
 release only after DOOR, DAM, and DRYES use cases demonstrate that common contract.
 
-Implementation must still begin with synthetic adapters and focused contract tests,
-followed by one simple monitoring source. Deep repairs to all current sources do not
-precede that work.
+The core implementation is proven with synthetic adapters and focused contract tests.
+The next provider step is one simple monitoring source after the Phase 1C lazy-import,
+constructor-lifecycle, and transport foundations it requires. Deep repairs to all
+current sources do not precede that work.
 
 ### Phase 3: migrate the stable monitoring cohort
 
