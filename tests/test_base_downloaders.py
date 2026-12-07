@@ -413,10 +413,16 @@ class TestDoorDownloaderOutputCompleteness:
             tile_names=["west", "east"],
         )
         published = _day(5)
+        source_calls = []
+
+        def get_last_published_ts(**kwargs):
+            source_calls.append(kwargs)
+            return published
+
         monkeypatch.setattr(
             downloader,
             "get_last_published_ts",
-            lambda **kwargs: published,
+            get_last_published_ts,
         )
 
         last_input, last_output = downloader.get_last_ts(product="daily")
@@ -424,6 +430,7 @@ class TestDoorDownloaderOutputCompleteness:
         assert last_input is published
         assert last_output == _day(2)
         assert all(call["product"] == "daily" for call in downloader.destination.calls)
+        assert source_calls == [{}]
 
     def test_missing_case_makes_destination_incomplete(self, monkeypatch):
         downloader = _TimeDownloader()

@@ -573,8 +573,7 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
         """Return source availability and complete destination availability.
 
         Args:
-            **kwargs: Additional catalogue filters forwarded to the destination and
-                source availability checks.
+            **kwargs: Additional catalogue filters forwarded to destination lookups.
 
         Returns:
             A pair containing the source's last published timestep or range and the
@@ -613,9 +612,9 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
                     if output is not None:
                         last_ts_output = output if last_ts_output is None else min(output, last_ts_output)
                     else:
-                        return self.get_last_published_ts(**kwargs), None
+                        return self.get_last_published_ts(), None
                          
-        last_ts_input = self.get_last_published_ts(**kwargs)
+        last_ts_input = self.get_last_published_ts()
         return last_ts_input, last_ts_output
 
     #TODO: this is a bit of an akward spot to put this, but it is used by all forecast downloaders, so it makes some sense to have it here
