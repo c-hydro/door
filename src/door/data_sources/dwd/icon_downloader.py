@@ -129,7 +129,6 @@ class ICONDownloader(URLDownloader):
                         success = self.download(tmp_destination, min_size=200, missing_action='warn', run_time=run_time,
                                                 step=str(step).zfill(3), VAR=var_out.upper(), var=var_out)
                         if success:
-                            breakpoint()
                             temp_files.append(self.project_bin_file(tmp_destination))
                             self.log.debug(f'  ---> SUCCESS! Downloaded {var_out} data for +{step}h')
                         else:
