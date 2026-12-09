@@ -67,6 +67,18 @@ def test_registry_preserves_all_legacy_source_keys():
     assert available_sources() == EXPECTED_SOURCES
 
 
+def test_package_exports_are_explicit_and_keep_downloader_alias():
+    import door
+
+    assert door.Downloader is door.DOORDownloader
+    assert door.__all__ == [
+        "DOORDownloader",
+        "Downloader",
+        "available_sources",
+        *registry.SOURCE_CLASS_NAMES,
+    ]
+
+
 def test_factory_loads_known_source_case_insensitively():
     downloader_class = DOORDownloader.get_subclass("chirps")
 

@@ -3,8 +3,8 @@
 import datetime as dt
 
 import pytest
-
 from d3tools.timestepping import Day, TimeRange
+
 from door.core import (
     AbsenceEvent,
     AbsenceReason,
@@ -29,7 +29,6 @@ from door.core import (
     TimeModel,
     TransportError,
 )
-
 
 _MONITORING_CAPABILITIES = SourceCapabilities(
     source="synthetic-monitoring",

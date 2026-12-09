@@ -1,8 +1,8 @@
 """Data item identity and payload lifecycle models."""
 
 import datetime as dt
-from copy import deepcopy
 from collections.abc import Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Generic, TypeVar

@@ -3,8 +3,8 @@
 import datetime as dt
 
 import pytest
-
 from d3tools.timestepping import Day, TimeRange
+
 from door.core import (
     AbsenceEvent,
     AbsenceReason,
@@ -301,7 +301,13 @@ class TestSaveToD3Dataset:
         [
             ([], _Dataset(), None, TypeError, "DownloadResult"),
             (DownloadResult(lambda context: []), object(), None, ConfigurationError, "Dataset"),
-            (DownloadResult(lambda context: []), _Dataset(), "mapper", ConfigurationError, "map_item"),
+            (
+                DownloadResult(lambda context: []),
+                _Dataset(),
+                "mapper",
+                ConfigurationError,
+                "map_item",
+            ),
         ],
     )
     def test_invalid_arguments_are_rejected(

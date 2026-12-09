@@ -54,13 +54,21 @@ class TestDoorDownloaderFromOptions:
 
         calls = {}
 
-        monkeypatch.setattr(DOORDownloader, "set_bounds", lambda self, bounds: calls.setdefault("bounds", bounds))
+        monkeypatch.setattr(
+            DOORDownloader,
+            "set_bounds",
+            lambda self, bounds: calls.setdefault("bounds", bounds),
+        )
         monkeypatch.setattr(
             DOORDownloader,
             "set_destination",
             lambda self, destination: calls.setdefault("destination", destination),
         )
-        monkeypatch.setattr(DOORDownloader, "set_options", lambda self, options: calls.setdefault("options", options))
+        monkeypatch.setattr(
+            DOORDownloader,
+            "set_options",
+            lambda self, options: calls.setdefault("options", options),
+        )
 
         downloader = DOORDownloader.from_options(source_cfg)
 
@@ -75,13 +83,21 @@ class TestDoorDownloaderFromOptions:
     def test_from_options_with_source_string_and_kwargs(self, monkeypatch):
         calls = {}
 
-        monkeypatch.setattr(DOORDownloader, "set_bounds", lambda self, bounds: calls.setdefault("bounds", bounds))
+        monkeypatch.setattr(
+            DOORDownloader,
+            "set_bounds",
+            lambda self, bounds: calls.setdefault("bounds", bounds),
+        )
         monkeypatch.setattr(
             DOORDownloader,
             "set_destination",
             lambda self, destination: calls.setdefault("destination", destination),
         )
-        monkeypatch.setattr(DOORDownloader, "set_options", lambda self, options: calls.setdefault("options", options))
+        monkeypatch.setattr(
+            DOORDownloader,
+            "set_options",
+            lambda self, options: calls.setdefault("options", options),
+        )
 
         downloader = DOORDownloader.from_options(
             "__test_source__",
@@ -102,7 +118,11 @@ class TestDoorDownloaderFromOptions:
 
         monkeypatch.setattr(DOORDownloader, "set_bounds", lambda self, bounds: None)
         monkeypatch.setattr(DOORDownloader, "set_destination", lambda self, destination: None)
-        monkeypatch.setattr(DOORDownloader, "set_options", lambda self, options: calls.setdefault("options", options))
+        monkeypatch.setattr(
+            DOORDownloader,
+            "set_options",
+            lambda self, options: calls.setdefault("options", options),
+        )
 
         DOORDownloader.from_options(
             "__test_source__",

@@ -1,8 +1,10 @@
 """Tests for streaming download results, events, and resource ownership."""
 
+import datetime as dt
 from pathlib import Path
 
 import pytest
+from d3tools.timestepping import Day
 
 from door.core import (
     AbsenceEvent,
@@ -17,8 +19,6 @@ from door.core import (
     TransportError,
     WarningEvent,
 )
-from d3tools.timestepping import Day
-import datetime as dt
 
 
 class _Payload:
