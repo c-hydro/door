@@ -3,12 +3,12 @@ from typing import Generator, Optional, Sequence
 import xarray as xr
 import rioxarray as rxr
 import datetime as dt
-import requests
 import zipfile
 import numpy as np
 import re
 
 from ...base_downloaders import URLDownloader
+from ...utils import HTTPTransport
 
 from d3tools import timestepping as ts
 from d3tools.timestepping.timestep import TimeStep
@@ -53,16 +53,14 @@ class EDOGDODownloader(URLDownloader):
         ver_path = f'ver{"-".join(last_version)}'
         file_folder = f'{self.path}/{ver_path}/'
 
-        response = requests.get(file_folder)
-        if response.status_code != 200:
-            raise ValueError(f'Could not access {file_folder}. Check the URL or your internet connection.')
+        listing = self._get_listing(file_folder)
 
         # parse the file name
         if pattern is None:
             pattern = rf'href="({self.product}[^"]+).zip"'
         
         file_name_pattern = re.compile(pattern)
-        file_name_matches = file_name_pattern.findall(response.text)
+        file_name_matches = file_name_pattern.findall(listing)
         if not file_name_matches:
             return None
         
@@ -74,14 +72,22 @@ class EDOGDODownloader(URLDownloader):
         Set the versions for the downloader based on the available products.
         """
         # check what is in self.path
-        response = requests.get(self.path)
-        if response.status_code != 200:
-            raise ValueError(f'Could not access {self.path}. Check the URL or your internet connection.')
+        listing = self._get_listing(self.path)
         
         # parse the versions (they are in the form of verx-y-z)
         version_pattern = re.compile(r'href="ver(\d+-\d+-\d+)/"')
-        version_matches = version_pattern.findall(response.text)
+        version_matches = version_pattern.findall(listing)
         self.versions   = [v.replace('-', '') for v in sorted(version_matches, reverse = True)]
+
+    @staticmethod
+    def _get_listing(url: str) -> str:
+        """Retrieve a provider directory listing under the shared HTTP policy."""
+        with HTTPTransport() as transport:
+            response = transport.request("GET", url)
+            try:
+                return response.text
+            finally:
+                response.close()
 
     @staticmethod
     def parse_filename(filename: str) -> dict:

@@ -2,10 +2,10 @@ import os
 from typing import Generator, Optional, Sequence
 import xarray as xr
 import datetime as dt
-import requests
 import tempfile
 
 from ...base_downloaders import URLDownloader
+from ...core.errors import TransportError
 from ...utils.auth import get_credentials
 
 from d3tools import timestepping as ts
@@ -84,10 +84,16 @@ class LSASAFDownloader(URLDownloader):
                 filename = this_filename,
                 time = this_ts.start
             )
-            response = requests.head(this_url, auth = tuple(credentials.split(':')))
-            if response.status_code is requests.codes.ok:
+            try:
+                response = self._http_transport.request(
+                    "HEAD", this_url, auth=tuple(credentials.split(":"))
+                )
+            except TransportError:
+                this_ts = this_ts - 1
+                continue
+            else:
+                response.close()
                 break
-            this_ts = this_ts - 1
 
         return this_ts
 

@@ -16,6 +16,7 @@ from d3tools.data import Dataset
 
 # internal imports
 from ...base_downloaders import DOORDownloader
+from ...utils import HTTPTransport
 from ...utils.auth import get_credentials
 
 
@@ -206,10 +207,17 @@ class CDSEDownloader(DOORDownloader):
                 "refresh_token": self.refresh_token,
             }
 
-        resp = requests.post(self.TOKEN_URL, data=auth_data, verify=True, allow_redirects=False)
-        resp.raise_for_status()
-
-        payload = resp.json()
+        with HTTPTransport() as transport:
+            resp = transport.request(
+                "POST",
+                self.TOKEN_URL,
+                data=auth_data,
+                allow_redirects=False,
+            )
+            try:
+                payload = resp.json()
+            finally:
+                resp.close()
         access_token = payload.get("access_token")
 
         if not access_token:

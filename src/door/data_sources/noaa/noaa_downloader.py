@@ -2,10 +2,10 @@ import os
 from typing import Generator, Optional, Sequence
 import xarray as xr
 import datetime as dt
-import requests
 import tempfile
 
 from ...base_downloaders import URLDownloader
+from ...core.errors import TransportError
 
 from d3tools import timestepping as ts
 from d3tools.timestepping.timestep import TimeStep
@@ -76,11 +76,16 @@ class NOAADownloader(URLDownloader):
         while this_year >= 2025:
             # open the yearly file
             url = self.format_url(year = this_year)
-            if requests.head(url + ('.html')).status_code == 200:
+            try:
+                response = self._http_transport.request("HEAD", url + ".html")
+            except TransportError:
+                this_year -= 1
+                continue
+            else:
+                response.close()
                 raw_data = xr.open_dataset(url, engine = 'netcdf4')
                 self.cached_data = {this_year: raw_data}
                 break
-            this_year -= 1
         
         vardata = raw_data[self.varname]
         end_date = vardata.time.values[-1]

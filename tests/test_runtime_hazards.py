@@ -71,3 +71,25 @@ def test_runtime_modules_do_not_use_unsafe_execution(source_path):
                 offenders.append((node.lineno, "verify=False"))
 
     assert offenders == []
+
+
+@pytest.mark.parametrize(
+    "source_path",
+    PYTHON_SOURCES,
+    ids=lambda path: str(path.relative_to(SOURCE_ROOT)),
+)
+def test_runtime_modules_do_not_bypass_shared_http_policy(source_path):
+    """Reject direct requests operations that bypass timeouts and bounded retries."""
+    syntax_tree = ast.parse(source_path.read_text(), filename=str(source_path))
+    direct_methods = {"delete", "get", "head", "options", "patch", "post", "put", "request"}
+    offenders = [
+        (node.lineno, node.func.attr)
+        for node in ast.walk(syntax_tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "requests"
+        and node.func.attr in direct_methods
+    ]
+
+    assert offenders == []

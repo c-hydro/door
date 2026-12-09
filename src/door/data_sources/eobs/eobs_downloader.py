@@ -3,10 +3,10 @@ from typing import Generator, Optional, Sequence
 import numpy as np
 import xarray as xr
 import datetime as dt
-import requests
 import tempfile
 
 from ...base_downloaders import URLDownloader
+from ...core.errors import TransportError
 
 from d3tools import timestepping as ts
 from d3tools.timestepping.timestep import TimeStep
@@ -104,10 +104,10 @@ class EOBSDownloader(URLDownloader):
         while not has_data:
             try:
                 url = self.month_url.format(variable = self.variables[0], resolution = self.resolution, year = this_month.year, month = this_month.month)
-                r = requests.head(url)
-                r.raise_for_status()
+                response = self._http_transport.request("HEAD", url)
+                response.close()
                 has_data = True
-            except requests.exceptions.HTTPError:
+            except TransportError:
                 this_month -= 1
 
         return this_month.end

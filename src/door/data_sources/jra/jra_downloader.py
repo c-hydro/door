@@ -2,7 +2,6 @@ import os
 from typing import Generator, Optional, Sequence
 import xarray as xr
 import datetime as dt
-import requests
 import tempfile
 
 from ...base_downloaders import URLDownloader
@@ -127,9 +126,12 @@ class JRADownloader(URLDownloader):
                 raise ValueError(f'Dataset not defined for variable {variable}')
             
             url = self.data_list.format(dataset = self.variables[variable]['dataset'])
-            with requests.get(url) as response:
+            response = self._http_transport.request("GET", url)
+            try:
                 # this is 100% not the best way to do this, but it works for now
                 matches = re.findall(r'href="(\d{4})(\d{2})/catalog.html"', response.text)
+            finally:
+                response.close()
             
             this_last_month = ts.Month(int(matches[-1][0]), int(matches[-1][1]))
             last_month = this_last_month if last_month is None else min(last_month, this_last_month)

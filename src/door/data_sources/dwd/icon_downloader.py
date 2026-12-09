@@ -4,7 +4,6 @@ import tempfile
 import numpy as np
 import datetime as dt
 import xarray as xr
-import requests
 
 from ...base_downloaders import URLDownloader
 from ...utils import run_command
@@ -100,13 +99,7 @@ class ICONDownloader(URLDownloader):
 
             self.working_path = tmp_path
 
-            # Download preliminary files for file conversion if not available
-            if not os.path.isfile(os.path.join(tmp_path, self.grid_file)) or not os.path.isfile(os.path.join(tmp_path, self.weight_file)):
-                r = requests.get(self.ancillary_remote_path + self.ancillary_remote_file)
-                with open(os.path.join(tmp_path, "binary_grids.tar.bz2"), 'wb') as f:
-                    f.write(r.content)
-                untar_file(os.path.join(tmp_path, "binary_grids.tar.bz2"), move_to_root=True)
-                self.log.info("Binary decodification table downloaded and extracted")
+            self._ensure_ancillary_files(tmp_path)
 
             self.log.info(f'Found {len(timesteps)} model issues to download.')
             # Download the data for the specified issue times
@@ -156,6 +149,21 @@ class ICONDownloader(URLDownloader):
                         save_netcdf(frc_out, out_name)
                         self.log.info(f'  -> SUCCESS! Data for {var_out} ({len(temp_files)} forecast steps) dowloaded and cropped to bounds.')
         self.log.info(f'------------------------------------------')
+
+    def _ensure_ancillary_files(self, tmp_path: str) -> None:
+        """Download and extract the ICON remapping files when they are absent."""
+        grid_path = os.path.join(tmp_path, self.grid_file)
+        weight_path = os.path.join(tmp_path, self.weight_file)
+        if os.path.isfile(grid_path) and os.path.isfile(weight_path):
+            return
+
+        ancillary_path = os.path.join(tmp_path, "binary_grids.tar.bz2")
+        self._http_transport.download(
+            self.ancillary_remote_path + self.ancillary_remote_file,
+            ancillary_path,
+        )
+        untar_file(ancillary_path, move_to_root=True)
+        self.log.info("Binary decodification table downloaded and extracted")
     
     def compute_model_steps(self, time_run: dt.datetime, max_steps: int) -> tuple[list[dt.datetime], list[int]]:
         """
