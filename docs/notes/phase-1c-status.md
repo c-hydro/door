@@ -5,6 +5,11 @@ Last updated: 2026-12-09
 Phase 1C is substantially implemented on `architecture_restructure`, but it is not yet
 marked complete. This note is the handoff source of truth for the remaining release work.
 
+The agreed follow-up naming and source-organisation decisions are recorded in
+`docs/notes/source-structure-decisions.md`. In particular, shared acquisition helpers
+will move from `door.transport` to `door.utils`, and the provider contract will be named
+`DataSource` rather than `SourceAdapter` before the first real-source migration.
+
 ## Completed
 
 - `9902b6a` adds an explicit lazy registry for all 20 legacy source keys. `import door`
@@ -43,18 +48,25 @@ check, but has not yet run.
 
 ## Remaining before Phase 1C can be marked complete
 
-1. Replace the remaining direct, unbounded `requests` calls with `HTTPTransport`:
+1. Move the new shared safety modules from `door.transport` into the canonical
+   `door.utils` namespace without duplicating their implementations. Update imports,
+   public exports, tests, and documentation; retain a temporary re-export only if useful
+   during the branch transition.
+2. Rename the new provider base contract from `SourceAdapter` to `DataSource`, retaining
+   `SourceAdapter` as a compatibility alias while existing internal references are
+   updated.
+3. Replace the remaining direct, unbounded `requests` calls with the shared HTTP utility:
    JRA (one), EDOGDO (two), ICON ancillary retrieval (one), and CDSE token retrieval
    (one). Add focused mocked tests for each changed operation.
-2. Run the new CI workflow and fix any clean-install, extras-resolution, build, wheel,
+4. Run the new CI workflow and fix any clean-install, extras-resolution, build, wheel,
    metadata, or trusted-publishing dry-run issue it exposes. In particular, confirm that
    the `drops` VCS extra and `pyhdf` resolve on the supported Python 3.12 runner.
-3. Inspect the built wheel contents and verify a genuinely minimal environment can
-   import `door`, `door.core`, and `door.transport` without provider SDKs.
-4. Decide whether the development version remains `3.0.0a0` for the first published
+5. Inspect the built wheel contents and verify a genuinely minimal environment can
+   import `door`, `door.core`, and the canonical shared utilities without provider SDKs.
+6. Decide whether the development version remains `3.0.0a0` for the first published
    prerelease and confirm the eventual release tag/default-branch cutover. Publication
    itself is not authorised by Phase 1C implementation work.
-5. Re-run the full suite, scoped Ruff check, and `git diff --check`, then update the main
+7. Re-run the full suite, scoped Ruff check, and `git diff --check`, then update the main
    architecture review to mark Phase 1C complete.
 
 Provider migration and certification remain Phase 3. The remaining legacy adapters are
