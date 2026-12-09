@@ -26,10 +26,9 @@ handling, and argument-list subprocess execution. This decision changes their pa
 organisation, not their behaviour.
 
 Move these implementations into `door.utils` before Phase 1C is closed. Because the
-3.0 line has not yet been published, `door.utils` should become the documented canonical
-API immediately. A temporary `door.transport` re-export may be retained if it materially
-simplifies the branch transition, but it must not create two independent
-implementations.
+3.0 line has not yet been published, `door.utils` becomes the sole documented API
+immediately. The short-lived `door.transport` development namespace is not retained as
+a compatibility layer because no release exposed it to users.
 
 ## Public source abstraction
 

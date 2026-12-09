@@ -35,7 +35,6 @@ jobs:
           src/door/utils/http.py
           src/door/utils/processes.py
           src/door/utils/retry.py
-          src/door/transport
           src/door/data_sources/registry.py
           tests
       - name: Run tests
@@ -66,7 +65,6 @@ jobs:
           import door
           import door.core
           import door.utils
-          import door.transport
 
           providers = [
               name

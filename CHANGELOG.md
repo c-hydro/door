@@ -15,8 +15,7 @@ Notable changes to DOOR are documented here. The project follows
 ### Changed
 
 - Python 3.12 and D3tools 3.x are now the supported baseline.
-- Shared acquisition utilities are canonical under `door.utils`; `door.transport`
-  remains a temporary compatibility namespace.
+- Shared acquisition utilities are canonical under `door.utils`.
 - The public provider contract is named `DataSource`; `SourceAdapter` remains a
   compatibility alias.
 

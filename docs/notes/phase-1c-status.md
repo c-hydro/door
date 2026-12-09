@@ -35,8 +35,8 @@ now live under `door.utils`, and the provider contract is named `DataSource` wit
   metadata checks, clean-wheel minimal-import verification, artifact upload, and a
   trusted-PyPI publication workflow. The explicit public surface and 3.x deprecation
   policy are recorded in `docs/notes/public-api-compatibility.md`.
-- `0649808` makes `door.utils` the canonical shared acquisition namespace and keeps
-  `door.transport` as a thin identity-preserving compatibility layer.
+- `0649808` moves the shared acquisition implementation into the canonical `door.utils`
+  namespace; the subsequent cleanup removes the unpublished `door.transport` shims.
 - `b5880bd` names the provider contract `DataSource`, updates internal tests and
   documentation, and retains `SourceAdapter = DataSource` during migration.
 - `0b80044` routes all remaining direct `requests` operations through the shared bounded
@@ -50,14 +50,14 @@ now live under `door.utils`, and the provider contract is named `DataSource` wit
 ## Verification completed
 
 - Final full suite: **517 passed**.
-- Ruff passes for the CI-enforced core, canonical shared utilities, compatibility
-  namespace, lazy registry, and all active tests.
+- Ruff passes for the CI-enforced core, canonical shared utilities, lazy registry, and
+  all active tests.
 - `git diff --check` passes.
 - The 3.0.0a0 sdist and wheel build locally and pass `twine check`; wheel contents were
   inspected and contain the canonical utilities without cache artifacts.
 - A fresh Python 3.12 environment installed the wheel and mandatory dependencies from
-  published indexes, imported `door`, `door.core`, `door.utils`, and `door.transport`,
-  and loaded no concrete provider module.
+  published indexes, imported `door`, `door.core`, and `door.utils`, and loaded no
+  concrete provider module.
 - Separate Python 3.12 resolution installed and imported the `drops` VCS extra and
   `pyhdf` successfully.
 

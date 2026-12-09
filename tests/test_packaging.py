@@ -43,14 +43,6 @@ def test_readme_declared_by_metadata_exists():
     assert (ROOT / readme).is_file()
 
 
-def test_transport_exports_are_compatibility_aliases():
-    import door.transport
-    import door.utils
-
-    assert door.transport.HTTPTransport is door.utils.HTTPTransport
-    assert door.transport.CredentialResolver is door.utils.CredentialResolver
-
-
 def test_release_workflow_uses_one_validated_artifact_path():
     workflow = (ROOT / ".github" / "workflows" / "publish.yml").read_text()
 

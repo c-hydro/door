@@ -70,9 +70,9 @@ monitoring and forecast identity without provider access. Real sources and the e
 JSON workflow schema have not yet been migrated.
 
 Phase 1C adds lazy registration and dependency extras, side-effect-free shared client
-construction, canonical safe acquisition utilities under `door.utils`, compatibility
-exports under `door.transport`, bounded provider HTTP operations, release-aligned CI and
-trusted-publishing workflows, and local distribution verification. The active suite now
+construction, canonical safe acquisition utilities under `door.utils`, bounded provider
+HTTP operations, release-aligned CI and trusted-publishing workflows, and local
+distribution verification. The active suite now
 has **517 passing tests**. The CI-scoped Ruff check and `git diff --check` pass. A built
 3.0.0a0 wheel imports in a clean Python 3.12 environment without loading provider
 modules, and the `drops` and `pyhdf` extras resolve. This is a release-safe foundation,
