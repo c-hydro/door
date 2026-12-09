@@ -49,3 +49,15 @@ def test_transport_exports_are_compatibility_aliases():
 
     assert door.transport.HTTPTransport is door.utils.HTTPTransport
     assert door.transport.CredentialResolver is door.utils.CredentialResolver
+
+
+def test_release_workflow_uses_one_validated_artifact_path():
+    workflow = (ROOT / ".github" / "workflows" / "publish.yml").read_text()
+
+    assert 'tags:\n      - "v*"' in workflow
+    assert "workflow_dispatch:" in workflow
+    assert 'python tools/prepare_release.py "${GITHUB_REF_NAME}"' in workflow
+    assert "needs: build" in workflow
+    assert "needs: publish" in workflow
+    assert "if-no-files-found: error" in workflow
+    assert not (ROOT / ".github" / "workflows" / "release_changelog.yml").exists()

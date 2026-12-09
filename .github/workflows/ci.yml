@@ -2,11 +2,15 @@ name: CI
 
 on:
   pull_request:
+    branches:
+      - dev
+      - architecture_restructure
+      - main
   push:
     branches:
       - dev
       - architecture_restructure
-
+      - main
 permissions:
   contents: read
 
@@ -14,8 +18,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -40,8 +44,8 @@ jobs:
   package:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -53,11 +57,11 @@ jobs:
         run: python -m twine check dist/*
       - name: Install wheel into a clean environment
         run: |
-          python -m venv wheel-test
-          wheel-test/bin/python -m pip install dist/*.whl
+          python -m venv /tmp/door-smoke
+          /tmp/door-smoke/bin/python -m pip install dist/*.whl
       - name: Verify minimal import does not load providers
         run: |
-          wheel-test/bin/python - <<'PY'
+          /tmp/door-smoke/bin/python - <<'PY'
           import sys
           import door
           import door.core
@@ -72,7 +76,8 @@ jobs:
           assert providers == [], providers
           assert door.available_sources()
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: distributions
           path: dist/*
+          if-no-files-found: error
