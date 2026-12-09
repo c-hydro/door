@@ -17,16 +17,21 @@ class CDSDownloader(APIDownloader):
     apikey_env_vars = 'CDSAPI_KEY' # this should be in the form UID:API_KEY already
 
     def __init__(self, dataset) -> None:
+        super().__init__()
+        self.dataset = dataset
+
+    def _get_client(self):
+        """Create the CDS API client on the first explicit retrieval operation."""
+        if self._client is not None:
+            return self._client
 
         # if key is None, this will automatically look for the .cdsapirc file
         key = os.getenv(self.apikey_env_vars, None)
         if isinstance(key, str):
             if key.startswith("'" or '"') and key.endswith("'" or '"'):
                 key = key[1:-1]
-        client = cdsapi.Client(url=self.cds_url, key=key)
-        
-        super().__init__(client)
-        self.dataset = dataset
+        self._client = cdsapi.Client(url=self.cds_url, key=key)
+        return self._client
 
     def download(self, request: dict, destination: str,
                  min_size: float = None, missing_action: str = 'error') -> None:

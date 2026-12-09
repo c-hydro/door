@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from collections.abc import Mapping
 from copy import deepcopy
 from typing import Optional, Iterable, Sequence
@@ -9,7 +11,6 @@ import tempfile
 import xarray as xr
 import os
 
-import paramiko
 import ftplib
 import requests
 
@@ -736,32 +737,69 @@ class FTPDownloader(DOORDownloader):
         self.port = port
         self.user = user
         self.password = password
+        self.client = None
+        self.transport = None
         super().__init__()
 
+    def connect(self) -> None:
+        """Open the configured FTP or SFTP connection if it is not already open.
+
+        Raises:
+            ModuleNotFoundError: If SFTP is selected without the `sftp` extra.
+            OSError: If the remote connection or authentication fails.
+
+        Note:
+            Construction never opens a connection. Callers may use the downloader as a
+            context manager or call `close()` explicitly after one or more operations.
+        """
+        if getattr(self, "client", None) is not None:
+            return
         if self.protocol == 'sftp':
-            self.transport = paramiko.Transport((host, port))
-            self.transport.connect(username=user, password=password)
+            try:
+                import paramiko
+            except ModuleNotFoundError as error:
+                raise ModuleNotFoundError(
+                    "SFTP support requires 'pip install cima-door[sftp]'",
+                    name=error.name,
+                ) from error
+            self.transport = paramiko.Transport((self.host, self.port))
+            self.transport.connect(username=self.user, password=self.password)
             self.client = paramiko.SFTPClient.from_transport(self.transport)
         elif self.protocol == 'ftp':
             self.client = ftplib.FTP()
-            self.client.connect(host, port)
-            self.client.login(user, password)
+            self.client.connect(self.host, self.port)
+            self.client.login(self.user, self.password)
 
-    def __del__(self):
-        """
-        Close the FTP or SFTP client connection when the downloader is deleted.
-        """
-        if hasattr(self, 'client'):
+    def close(self) -> None:
+        """Close the active client and transport, if any."""
+        if self.client is not None:
             try:
                 self.client.close()
             except Exception as e:
                 self.log.debug(f'Error closing {self.protocol} client: {e}')
+            finally:
+                self.client = None
 
-        if hasattr(self, 'transport'):
+        if getattr(self, "transport", None) is not None:
             try:
                 self.transport.close()
             except Exception as e:
                 self.log.debug(f'Error closing {self.protocol} transport: {e}')
+            finally:
+                self.transport = None
+
+    def __enter__(self):
+        """Open the connection and return this downloader."""
+        self.connect()
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback) -> None:
+        """Close the connection when leaving a context manager."""
+        self.close()
+
+    def __del__(self):
+        """Best-effort fallback for legacy callers that do not close the downloader."""
+        self.close()
         
     def download(self, blank_path, destination: str, min_size: float = None, missing_action: str = 'error', **kwargs) -> bool:
         """
@@ -772,6 +810,7 @@ class FTPDownloader(DOORDownloader):
         url = blank_path.format(**kwargs)
 
         try:
+            self.connect()
             if self.protocol == 'sftp':
                 self.client.get(url, destination)
             elif self.protocol == 'ftp':
@@ -796,6 +835,7 @@ class FTPDownloader(DOORDownloader):
         This method can be used to check if the data is available before downloading it.
         """
         url = blank_path.format(**kwargs)
+        self.connect()
         if self.protocol == 'ftp':
             # For FTP, we can use the 'nlst' command to check if the file exists
             if len(self.client.nlst(url)) > 0:
@@ -817,9 +857,15 @@ class APIDownloader(DOORDownloader):
 
     name = "API_Downloader"
 
-    def __init__(self, client) -> None:
-        self.client = client
+    def __init__(self, client=None) -> None:
+        self._client = client
         super().__init__()
+
+    def _get_client(self):
+        """Return the configured API client, creating it in a subclass if needed."""
+        if self._client is None:
+            raise RuntimeError("No API client has been configured")
+        return self._client
 
     def download(self, destination: str, min_size: float = None, missing_action: str = 'error', **kwargs) -> bool:
         """
@@ -830,7 +876,7 @@ class APIDownloader(DOORDownloader):
         """
         # send request to the client (this works for ecmwf and cdsapi, not sure how generalisable it is)
         try:
-            output = self.client.retrieve(**kwargs)
+            output = self._get_client().retrieve(**kwargs)
             self.log.debug(f'Output: {output}')
         except Exception as e:
             handle_missing(missing_action, kwargs)
@@ -846,6 +892,6 @@ class APIDownloader(DOORDownloader):
         return True
     
     def retrieve(self, **kwargs):
-        return self.client.retrieve(**kwargs)
+        return self._get_client().retrieve(**kwargs)
 
 Downloader = DOORDownloader

@@ -50,14 +50,19 @@ class ECMWFOpenDataDownloader(APIDownloader):
             raise ValueError('No valid variables selected')
 
     def __init__(self, product: str) -> None:
-        client = Client(
+        super().__init__()
+        self.set_product(product)
+
+    def _get_client(self):
+        """Create the ECMWF Open Data client on first retrieval."""
+        if self._client is not None:
+            return self._client
+        self._client = Client(
             source="ecmwf",
             beta=True,
             preserve_request_order=False,
             infer_stream_keyword=True)
-        super().__init__(client)
-
-        self.set_product(product)
+        return self._client
 
     def _get_timesteps(self, time_range: TimeRange) -> list[TimeStep]:
         return time_range.get_timesteps_from_issue_hour(self.issue_hours)

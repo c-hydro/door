@@ -105,8 +105,15 @@ class CDSEDownloader(DOORDownloader):
     def __init__(self, product: str) -> None:
         super().__init__()
         self.set_product(product)
-        self.session = self._make_session()
-        self.token = self._get_access_token()
+        self.session = None
+        self.token = None
+
+    def _ensure_authenticated(self) -> None:
+        """Create the HTTP session and retrieve a token on first remote operation."""
+        if self.session is None:
+            self.session = self._make_session()
+        if self.token is None:
+            self.token = self._get_access_token()
 
     def check_options(self, options):
         options = super().check_options(options)
@@ -375,6 +382,7 @@ function evaluatePixel(sample) {{
         }
 
     def _request_tiff(self, payload):
+        self._ensure_authenticated()
         resp = self.session.post(
             self.PROCESS_URL,
             headers={
@@ -585,6 +593,8 @@ function evaluatePixel(sample) {{
         For FAPAR, the selector is consolidation.
         For SWI, the selector is version.
         """
+
+        self._ensure_authenticated()
 
         if self.product == 'swi':
             consolidation = 0

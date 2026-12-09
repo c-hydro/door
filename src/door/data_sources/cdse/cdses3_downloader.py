@@ -97,7 +97,13 @@ class CDSES3Downloader(DOORDownloader):
         self.set_product(product)
         self.log.debug(f"After set_product: self.product='{self.product}'")
 
-        self.s3_client = self._make_client()
+        self.s3_client = None
+
+    def _get_client(self):
+        """Authenticate and create the S3 client on the first remote operation."""
+        if self.s3_client is None:
+            self.s3_client = self._make_client()
+        return self.s3_client
     
     def set_options(self, options: dict) -> None:
         """
@@ -162,7 +168,7 @@ class CDSES3Downloader(DOORDownloader):
 
     def _list_subdirs(self, prefix: str) -> list[str]:
         """Return the names of the folders directly under an S3 key prefix."""
-        paginator = self.s3_client.get_paginator('list_objects_v2')
+        paginator = self._get_client().get_paginator('list_objects_v2')
         names = []
         for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix, Delimiter='/'):
             for common_prefix in page.get('CommonPrefixes', []):
@@ -297,7 +303,7 @@ class CDSES3Downloader(DOORDownloader):
                 tmp_destination = os.path.join(tmp_path, filename)
 
                 self.log.info(f"Downloading file from S3: {filename}")
-                self.s3_client.download_file(self.bucket, key, tmp_destination)
+                self._get_client().download_file(self.bucket, key, tmp_destination)
 
                 # open the file using dask for efficient processing
                 data = rxr.open_rasterio(tmp_destination, chunks={"x": 1024, "y": 1024})

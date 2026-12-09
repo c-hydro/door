@@ -39,11 +39,18 @@ class GSMAPDownloader(FTPDownloader):
 
     def __init__(self, product: str) -> None:
         self.set_product(product)
-        self.read_netrc_credentials()
-        super().__init__(self.url_blank, protocol='sftp', host = self.host.replace("sftp://", ""), auth=(self.username, self.password))
+        self.credential_host = self.host
+        super().__init__(self.host.replace("sftp://", ""), port=22, protocol='sftp')
+
+    def connect(self) -> None:
+        """Resolve JAXA netrc credentials and connect on the first remote operation."""
+        if self.client is None:
+            self.read_netrc_credentials()
+            self.user = self.username
+        super().connect()
 
     def read_netrc_credentials(self) -> None:
-        credentials = get_credentials_from_netrc(self.host)
+        credentials = get_credentials_from_netrc(self.credential_host)
         self.username, self.password = credentials.split(":")
 
     def set_product(self, product: str) -> None:

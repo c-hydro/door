@@ -86,9 +86,19 @@ class HSAFDownloader(FTPDownloader):
     def __init__(self, product: str) -> None:
         self.set_product(product)
         url_host = "ftphsaf.meteoam.it"
-        self.credentials = get_credentials(env_variables=self.credential_env_vars, url = 'ftp://' + url_host, encode = False)
-        username, password = self.credentials.split(':')
-        super().__init__(url_host, protocol = 'ftp', user=username, password=password)
+        super().__init__(url_host, protocol='ftp')
+
+    def connect(self) -> None:
+        """Resolve HSAF credentials and connect on the first remote operation."""
+        if self.client is None:
+            credentials = get_credentials(
+                env_variables=self.credential_env_vars,
+                url='ftp://' + self.host,
+                encode=False,
+            )
+            self.credentials = credentials
+            self.user, self.password = credentials.split(':', 1)
+        super().connect()
 
     def set_variables(self, variables: list) -> None:
         if self.custom_variables:
