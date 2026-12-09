@@ -1,3 +1,4 @@
+import ast
 from datetime import datetime
 from typing import Generator
 
@@ -280,13 +281,17 @@ class VIIRSDownloader(VIIRSMODISDownloader):
             metadata_list = [s.decode('utf-8').split('=') for s in metadata]
 
             # get the coordinates of the upper left and lower right corners
-            self.ulx, self.uly = eval([s[1] for s in metadata_list if s[0] == 'UpperLeftPointMtrs'][0])
-            self.lrx, self.lry = eval([s[1] for s in metadata_list if s[0] == 'LowerRightMtrs'][0])
+            self.ulx, self.uly = ast.literal_eval(
+                [s[1] for s in metadata_list if s[0] == 'UpperLeftPointMtrs'][0]
+            )
+            self.lrx, self.lry = ast.literal_eval(
+                [s[1] for s in metadata_list if s[0] == 'LowerRightMtrs'][0]
+            )
 
             # get the size of the dataset (in pixels)
               # these lines are super hacky, but they work
-            self.xsize = eval([s[1] for s in metadata_list if s[0] == 'XDim'][0])
-            self.ysize = eval([s[1] for s in metadata_list if s[0] == 'YDim'][0])
+            self.xsize = int([s[1] for s in metadata_list if s[0] == 'XDim'][0])
+            self.ysize = int([s[1] for s in metadata_list if s[0] == 'YDim'][0])
 
         geotransform = (self.ulx, (self.lrx - self.ulx) / self.xsize, 0,
                                 self.uly, 0, (self.lry - self.uly) / self.ysize)

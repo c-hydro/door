@@ -5,9 +5,9 @@ import numpy as np
 import datetime as dt
 import xarray as xr
 import requests
-import subprocess
 
 from ...base_downloaders import URLDownloader
+from ...transport import run_command
 from ...utils.io import untar_file, decompress_bz2
 from ...utils.netcdf import save_netcdf
 
@@ -180,9 +180,17 @@ class ICONDownloader(URLDownloader):
         """
         decompress_bz2(file_in)
         os.remove(file_in)
-        subprocess.check_output([self.cdo_path + "cdo -O remap," + os.path.join(self.working_path,
-                                                                                self.grid_file) + "," + os.path.join(
-            self.working_path, self.weight_file) + " " + file_in[:-4] + " " + file_in[:-4].replace("frc", "regr_frc")],
-                                stderr=subprocess.STDOUT, shell=True)
+        run_command(
+            [
+                os.path.join(self.cdo_path, "cdo"),
+                "-O",
+                "remap,"
+                + os.path.join(self.working_path, self.grid_file)
+                + ","
+                + os.path.join(self.working_path, self.weight_file),
+                file_in[:-4],
+                file_in[:-4].replace("frc", "regr_frc"),
+            ]
+        )
         os.remove(file_in[:-4])
         return file_in[:-4].replace("frc", "regr_frc")

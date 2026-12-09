@@ -12,8 +12,9 @@ import xarray as xr
 import os
 
 import ftplib
-import requests
 
+from .core.errors import ProviderError
+from .transport import HTTPTransport
 from .utils.io import check_download, handle_missing
 
 from d3tools import spatial as sp
@@ -669,7 +670,13 @@ class URLDownloader(DOORDownloader):
 
     name = "URL_Downloader"
 
-    def __init__(self, url_blank: str, protocol: str = 'http') -> None:
+    def __init__(
+        self,
+        url_blank: str,
+        protocol: str = 'http',
+        *,
+        transport: HTTPTransport | None = None,
+    ) -> None:
 
         self.url_blank = url_blank
         if protocol.lower() not in ['http', 'https']:
@@ -677,7 +684,14 @@ class URLDownloader(DOORDownloader):
         else:
             self.protocol = protocol.lower()
 
+        self._http_transport = HTTPTransport() if transport is None else transport
+        self._owns_http_transport = transport is None
         super().__init__()
+
+    def close(self) -> None:
+        """Close the HTTP session owned by this downloader."""
+        if self._owns_http_transport:
+            self._http_transport.close()
 
     def format_url(self, **kwargs) -> str:
         """
@@ -691,22 +705,18 @@ class URLDownloader(DOORDownloader):
         Downloads data from url
         Eventually check file size to avoid empty files
         """
-        if not "auth" in kwargs:
-            kwargs["auth"] = None
+        auth = kwargs.pop("auth", None)
 
         url = self.format_url(**kwargs)
         self.log.info(f"Downloading file from {url}")
         try:
-            r = requests.get(url, auth = kwargs["auth"])
-            if r.status_code != 200:
-                raise FileNotFoundError(r.text)
-            
-            os.makedirs(os.path.dirname(destination), exist_ok=True)
-
-            with open(destination, 'wb') as f:
-                f.write(r.content)
-
-        except Exception as e:
+            self._http_transport.download(
+                url,
+                destination,
+                auth=auth,
+                min_size=None if min_size is None else int(min_size),
+            )
+        except (ProviderError, OSError) as e:
             handle_missing(missing_action, kwargs)
             self.log.debug(f'Error downloading {url}: {e}')
             return False

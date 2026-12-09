@@ -1,99 +1,93 @@
-import tarfile
+"""Compatibility file helpers backed by the shared safe transport utilities."""
+
+import logging
 import os
 import shutil
-import gzip
-import bz2
-import requests
+from pathlib import Path
 
 from d3tools.parse.parse_utils import format_dict
 
-import logging
+from door.transport import (
+    HTTPTransport,
+    decompress_gzip,
+    safe_extract_tar,
+)
+from door.transport import (
+    decompress_bz2 as _decompress_bz2,
+)
+
 logger = logging.getLogger(__name__)
 
-def move_to_root_folder(folder):
-    base = folder
-    # traverse root directory, and list directories as dirs and files as files
-    for root, dirs, files in os.walk(base):
-        path = root.split(os.sep)
-        for file in files:
-            if not os.path.isdir(file):
-                # move file from nested folder into the base folder
-                shutil.move(os.path.join(root, file), os.path.join(base, file))
-    # Delete all empty folders
-    for root, dirs, files in os.walk(base, topdown=False):
-        for name in dirs:
-            os.rmdir(os.path.join(root, name))
 
-def untar_file(file_name, out_folder = None, mode = "r:bz2", move_to_root= False):
-    tar = tarfile.open(file_name, mode)
-    if out_folder is None:
-        out_folder = os.path.dirname(file_name)
-    tar.extractall(out_folder)
-    tar.close()
-    os.remove(file_name)
+def move_to_root_folder(folder):
+    """Move nested regular files to an archive extraction root."""
+    base = Path(folder)
+    for file_path in tuple(base.rglob("*")):
+        if file_path.is_file() and file_path.parent != base:
+            destination = base / file_path.name
+            if destination.exists():
+                raise FileExistsError(f"Archive contains duplicate filename: {file_path.name}")
+            shutil.move(file_path, destination)
+    for directory in sorted(
+        (path for path in base.rglob("*") if path.is_dir()), reverse=True
+    ):
+        directory.rmdir()
+
+
+def untar_file(file_name, out_folder=None, mode="r:bz2", move_to_root=False):
+    """Safely extract and then remove a legacy tar archive.
+
+    The `mode` argument is retained for compatibility; archive compression is detected
+    automatically.
+    """
+    del mode
+    source = Path(file_name)
+    destination = source.parent if out_folder is None else Path(out_folder)
+    safe_extract_tar(source, destination)
+    source.unlink()
     if move_to_root:
-        move_to_root_folder(out_folder)
+        move_to_root_folder(destination)
+
 
 def decompress_bz2(filepath):
-    zipfile = bz2.BZ2File(filepath)  # open the file
-    data = zipfile.read()  # get the decompressed data
-    newfilepath = filepath[:-4]  # assuming the filepath ends with .bz2
-    open(newfilepath, 'wb').write(data)
+    """Decompress a `.bz2` file and return its output path as a string."""
+    return str(_decompress_bz2(filepath))
+
 
 def decompress_gz(filename: str):
-        """
-        extracts from a .gz file
-        """
+    """Decompress a `.gz` file and return its output path as a string."""
+    if not filename.endswith(".gz"):
+        return filename
+    return str(decompress_gzip(filename))
 
-        if not filename.endswith('.gz'):
-            return filename
-        
-        file_out = filename[:-3]
-        with gzip.open(filename, 'rb') as f_in:
-            with open(file_out, 'wb') as f_out:
-                shutil.copyfileobj(f_in, f_out)
-        
-        return file_out
 
 def download_http(url, destination, auth=None):
-    """
-    Downlaod a file via http
-    if the argument auth is passed as (user, pass), it will be used for authentication
-    """
-    r = requests.get(url, auth)
-    if r.status_code != 200:
-        raise FileNotFoundError(r.text)
-    os.makedirs(os.path.dirname(destination), exist_ok=True)
-    with open(destination, 'wb') as f:
-        f.write(r.content)
+    """Download an HTTP object with bounded retries and an atomic local write."""
+    with HTTPTransport() as transport:
+        transport.download(url, destination, auth=auth)
 
-def check_download(destination: str, min_size: float = None, missing_action: str = 'error') -> tuple[int, str]:
-    """
-    Check if the file has been downloaded and if it is not empty.
-    Returns 0 if the file is correct. Returns 1 if the file is missing. Returns 2 if the file is empty.
-    """
-    # check if file has been actually downloaded
+
+def check_download(
+    destination: str,
+    min_size: float | None = None,
+    missing_action: str = "error",
+) -> tuple[int, str]:
+    """Report whether a local download exists and meets an optional minimum size."""
+    del missing_action
     if not os.path.isfile(destination):
-        return 1, f'File {destination} not found'
-    # check if file is empty
-    elif min_size is not None and os.path.getsize(destination) < min_size:
-        return 2, f'File {destination} is smaller than {min_size} bytes'
-    
-    else:
-        return 0, f'File {destination} downloaded correctly'
-    
-def handle_missing(level: str, specs: dict = {}):
-    """
-    Handle missing data.
-    Level can be 'error', 'warn' or 'ignore'.
-    """
-    options = format_dict(specs)
-    if level.lower() in ['e', 'error']:
-        logger.error(f'data not available: {options}')
+        return 1, f"File {destination} not found"
+    if min_size is not None and os.path.getsize(destination) < min_size:
+        return 2, f"File {destination} is smaller than {min_size} bytes"
+    return 0, f"File {destination} downloaded correctly"
+
+
+def handle_missing(level: str, specs: dict | None = None):
+    """Apply the legacy error, warning, or ignore missing-data policy."""
+    options = format_dict({} if specs is None else specs)
+    if level.lower() in ["e", "error"]:
+        logger.error("data not available: %s", options)
         raise FileNotFoundError()
-    elif level.lower() in ['w', 'warn', 'warning']:
-        logger.warning(f'data not available: {options}')
-    elif level.lower() in ['i', 'ignore']:
-        pass
-    else:
-        raise ValueError(f'Invalid missing data error level: {level}')
+    if level.lower() in ["w", "warn", "warning"]:
+        logger.warning("data not available: %s", options)
+    elif level.lower() not in ["i", "ignore"]:
+        raise ValueError(f"Invalid missing data error level: {level}")

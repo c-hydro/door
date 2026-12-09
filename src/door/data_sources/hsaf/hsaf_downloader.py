@@ -6,6 +6,7 @@ from typing import Generator
 import time
 
 from ...base_downloaders import FTPDownloader
+from ...transport import run_command
 
 from ...utils.auth import get_credentials
 from ...utils.io import decompress_bz2
@@ -254,10 +255,20 @@ class HSAFDownloader(FTPDownloader):
         
         # if last 3 characters are .bz2 then decompress the file
         if file_path[-4:] == '.bz2':
-            os.system(f'bunzip2 {file_path}')
-            file_path = file_path[:-4]
+            compressed_path = file_path
+            file_path = decompress_bz2(file_path)
+            os.remove(compressed_path)
         file_out = file_path[:-5] + '_remap.grib'
         nc_file = file_out[:-4] + 'nc'
-        os.system(f'{cdo_path} -R remapcon,r1600x800 -setgridtype,regular {file_path} {file_out}')
-        os.system(f'{cdo_path} -f nc copy {file_out} {nc_file}')
+        run_command(
+            [
+                cdo_path,
+                "-R",
+                "remapcon,r1600x800",
+                "-setgridtype,regular",
+                file_path,
+                file_out,
+            ]
+        )
+        run_command([cdo_path, "-f", "nc", "copy", file_out, nc_file])
         return nc_file

@@ -1,15 +1,13 @@
-from urllib.request import Request, urlopen, build_opener, HTTPCookieProcessor
-from urllib.error import URLError, HTTPError
-import ssl
-
 import json
 import itertools
+import os
 import sys
 import numpy as np
 from datetime import datetime
 from typing import Optional
 
 from ...base_downloaders import DOORDownloader
+from ...transport import HTTPTransport, RetryPolicy
 from ...utils.auth import get_credentials
 
 from d3tools.spatial import BoundingBox
@@ -58,8 +56,10 @@ class CMRDownloader(DOORDownloader):
         # with the following line:
         # machine urs.earthdata.nasa.gov login <username> password <password>
         if not hasattr(self, 'credentials') or not isinstance(self.credentials, str):
-            self.credentials = get_credentials(env_variables=self.credential_env_vars,
-                                               url=self.urs_url, test_url=url)
+            self.credentials = get_credentials(
+                env_variables=self.credential_env_vars,
+                url=self.urs_url,
+            )
         
         return self.credentials
 
@@ -97,7 +97,7 @@ class CMRDownloader(DOORDownloader):
     def get_last_published_date(self, **kwargs) -> datetime:
         return self.get_last_published_ts(**kwargs).end
 
-    def download(self, url_list: list[str], destination: str, trials = 100) -> list[str]:
+    def download(self, url_list: list[str], destination: str, trials=3) -> list[str]:
         """
         Downloads the files from the urls in the list
         """
@@ -110,46 +110,23 @@ class CMRDownloader(DOORDownloader):
         log_step_percentage = 10
         log_step = min(max_log_step, np.ceil(len(url_list)/log_step_percentage))
 
-        for n, url in enumerate(url_list):
-            credentials = self.get_credentials(url)
-            filename = url.split('/')[-1]
+        retry = RetryPolicy(max_attempts=trials)
+        with HTTPTransport(retry=retry) as transport:
+            for n, url in enumerate(url_list):
+                credentials = self.get_credentials(url)
+                filename = url.rsplit('/', 1)[-1]
+                filename_save = os.path.join(destination, filename)
+                transport.download(
+                    url,
+                    filename_save,
+                    headers={"Authorization": f"Basic {credentials}"},
+                )
 
-            trial = 1
-            while trial <= trials:
-                try:
-                    req = Request(url)
-                    if credentials:
-                        req.add_header('Authorization', 'Basic {0}'.format(credentials))
-                    opener = build_opener(HTTPCookieProcessor())
-                    data = opener.open(req).read()
+                if '.xml' not in filename_save and 's3credentials' not in filename_save:
+                    filename_ls.append(filename_save)
 
-                    filename_save = destination + '/' + filename
-                    with open(filename_save, 'wb') as f:
-                        f.write(data)
-                    
-                    #open(filename_save, 'wb').write(data)
-                    
-                    if filename_save.find('.xml') > 0:
-                        continue
-                    if filename_save.find('s3credentials') < 0:
-                        filename_ls.append(filename_save)
-
-                    # if n % log_step == 0 or n == len(url_list)-1:
-                    #     self.log.info(f'  -> Downloaded {n+1} of {len(url_list)} files')
-                    
-                    break
-
-                except HTTPError as e:
-                    self.log.info(f'HTTP error {e.code}, {e.reason} - trying again {trial}/{trials}')
-                    trial += 1
-                except URLError as e:
-                    self.log.error('URL error {0}'.format(e.reason))
-                    trial += 1
-                except OSError as e:
-                    self.log.error('IO error {0}'.format(e))
-                    raise
-                except KeyboardInterrupt:
-                    quit()
+                if n % log_step == 0 or n == len(url_list) - 1:
+                    self.log.info('Downloaded %s of %s files', n + 1, len(url_list))
 
         with open(destination + '/hdfnames.json', 'w') as f:
             json.dump(filename_ls, f) 
@@ -183,34 +160,27 @@ class CMRDownloader(DOORDownloader):
 
         cmr_query_url = self.build_cmr_query(time_start, time_end, bounding_box)
         cmr_searchafter = None
-        ctx = ssl.create_default_context()
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-        try:
-            urls = []
+        urls = []
+        with HTTPTransport() as transport:
             while True:
-                req = Request(cmr_query_url)
-                if cmr_searchafter:
-                    req.add_header('CMR-Search-After', cmr_searchafter)
-                response = urlopen(req, context=ctx)
+                headers = {}
+                if cmr_searchafter is not None:
+                    headers['CMR-Search-After'] = cmr_searchafter
+                response = transport.request("GET", cmr_query_url, headers=headers)
 
                 # the header 'cmr-search-after' is used to get the next page of results
                 # once we hit a page with no 'cmr-search-after' header, we have all the results
-                headers = {k.lower(): v for k, v in dict(response.info()).items()}
-                cmr_searchafter = headers.get('cmr-search-after', None)
+                response_headers = {k.lower(): v for k, v in response.headers.items()}
+                cmr_searchafter = response_headers.get('cmr-search-after')
+                search_page = response.json()
+                selected_tiles = self.selected_tiles if hasattr(self, 'selected_tiles') else None
+                valid_results = cmr_filter_urls(search_page, extensions=self.file_ext, selected_tiles=selected_tiles)
+                urls += valid_results
+                response.close()
                 if not cmr_searchafter:
                     break
 
-                search_page = response.read()
-                search_page = json.loads(search_page.decode('utf-8'))
-                selected_tiles = self.selected_tiles if hasattr(self, 'selected_tiles') else None
-                valid_results = cmr_filter_urls(search_page, extensions=self.file_ext, selected_tiles=selected_tiles)
-
-                urls += valid_results
-
-            return urls
-        except KeyboardInterrupt:
-            quit()
+        return urls
 
     @staticmethod
     def format_product(product: str) -> str:

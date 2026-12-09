@@ -1,63 +1,65 @@
-import base64
-import logging
-import netrc
+"""Compatibility credential helpers backed by the shared credential resolver."""
+
 import os
-from typing import Optional
-from urllib.parse import urlparse
-from urllib.request import Request, build_opener, HTTPCookieProcessor, HTTPError
+from collections.abc import Mapping
 
-def get_credentials(*, env_variables: Optional[dict] = None,
-                    url: Optional[str] = None, test_url: Optional[str] = None,
-                    encode = True) -> str:
+from door.transport import CredentialResolver, HTTPTransport
 
-    # Check if credentials are provided in the environment variables
-    credentials = get_credentials_from_env(env_variables)
 
-    # If not, check if they are provided in the netrc file
-    if credentials is None:
-        credentials = get_credentials_from_netrc(url)
-    
-    if credentials is None:
-        raise RuntimeError(f'No credentials provided, either provide them as environment variables {env_variables.values()} or in the netrc file')
-    
-    if encode:
-        credentials = base64.b64encode(credentials.encode('ascii')).decode('ascii')
+def get_credentials(
+    *,
+    env_variables: Mapping[str, str] | None = None,
+    url: str | None = None,
+    test_url: str | None = None,
+    encode: bool = True,
+) -> str:
+    """Resolve legacy string credentials from environment variables or netrc.
+
+    New code should use `door.transport.CredentialResolver`, which retains username and
+    password as a redacted structured value. Remote validation occurs only when the
+    caller explicitly supplies `test_url`.
+    """
+    env_variables = {} if env_variables is None else env_variables
+    credentials = CredentialResolver().resolve(
+        username_env=env_variables.get("username"),
+        password_env=env_variables.get("password"),
+        url=url,
+    )
+    value = (
+        credentials.basic_authorization()
+        if encode
+        else f"{credentials.username}:{credentials.password}"
+    )
     if test_url:
-        test_credentials(credentials, test_url)
+        test_credentials(credentials.basic_authorization(), test_url)
+    return value
 
-    return credentials
 
-def get_credentials_from_env(env_variables: dict) -> str:
-    if not all(key in env_variables.keys() for key in ['username', 'password']):
+def get_credentials_from_env(env_variables: Mapping[str, str]) -> str | None:
+    """Return legacy colon-joined environment credentials when both values exist."""
+    username_name = env_variables.get("username")
+    password_name = env_variables.get("password")
+    if username_name is None or password_name is None:
         return None
-    
-    username, password = [os.getenv(env_variables[key]) for key in ['username', 'password']]
-    if not all([username, password]):
+    username = os.environ.get(username_name)
+    password = os.environ.get(password_name)
+    if not username or not password:
         return None
-    else:
-        return '{0}:{1}'.format(username, password)
+    return f"{username}:{password}"
 
 
 def get_credentials_from_netrc(url: str) -> str:
- 
-    try:
-        info = netrc.netrc()
-        username, account, password = info.authenticators(urlparse(url).hostname)
-    except FileNotFoundError:
-        logging.error(' ===> File netrc error: Could not find netrc file')
-        raise FileNotFoundError('Could not find netrc file')
-    except TypeError:
-        logging.error(' ===> File netrc error: Could not find credentials for {0}'.format(urlparse(url).hostname))
-        raise RuntimeError('Could not find credentials for {0}'.format(urlparse(url).hostname))
+    """Return legacy colon-joined credentials for a URL's netrc host."""
+    credentials = CredentialResolver(environ={}).resolve(url=url)
+    return f"{credentials.username}:{credentials.password}"
 
-    return '{0}:{1}'.format(username, password)
 
 def test_credentials(credentials: str, test_url: str) -> None:
-    try:
-        req = Request(test_url)
-        req.add_header('Authorization', 'Basic {0}'.format(credentials))
-        opener = build_opener(HTTPCookieProcessor())
-        opener.open(req)
-    except HTTPError:
-        logging.error(' ===> Incorrect username or password for {0}'.format(test_url))
-        raise RuntimeError('Incorrect username or password')
+    """Validate an encoded HTTP Basic credential with a bounded request."""
+    with HTTPTransport() as transport:
+        response = transport.request(
+            "GET",
+            test_url,
+            headers={"Authorization": f"Basic {credentials}"},
+        )
+        response.close()
