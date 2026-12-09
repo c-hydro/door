@@ -3,16 +3,14 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
 from door.base_downloaders import DOORDownloader
-from door.data_sources import available_sources
-from door.data_sources import registry
-
+from door.data_sources import available_sources, registry
 
 EXPECTED_SOURCES = (
     "CDSE",
@@ -88,7 +86,7 @@ def test_missing_source_dependency_has_actionable_extra(monkeypatch):
 
     monkeypatch.setattr(registry, "import_module", missing_dependency)
 
-    with pytest.raises(ModuleNotFoundError, match=r"pip install door\[cds\]"):
+    with pytest.raises(ModuleNotFoundError, match=r"pip install cima-door\[cds\]"):
         registry.load_source("ERA5")
 
 

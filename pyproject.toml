@@ -1,60 +1,114 @@
 [build-system]
-requires = ["setuptools>=42", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "door"
-version = "2.4.0"
-description = "A package for operational retrieval of raster data from different sources"
+name = "cima-door"
+version = "3.0.0a0"
+description = "Provider adapters for retrieving and normalising environmental data"
 authors = [
     { name = "Andrea Libertino", email = "andrea.libertino@cimafoundation.org" },
     { name = "Luca Trotter", email = "luca.trotter@cimafoundation.org" },
-    { name = "Michel Isabellon"},
-    { name = "Checco Avanzi"}
+    { name = "Michel Isabellon" },
+    { name = "Checco Avanzi" },
 ]
 maintainers = [
     { name = "Andrea Libertino", email = "andrea.libertino@cimafoundation.org" },
-    { name = "Luca Trotter", email = "luca.trotter@cimafoundation.org"}
+    { name = "Luca Trotter", email = "luca.trotter@cimafoundation.org" },
 ]
-license = { file = "LICENSE" }
+license = "EUPL-1.2"
+license-files = ["LICENSE"]
 readme = "README.md"
 requires-python = ">=3.12"
 classifiers = [
+    "Development Status :: 3 - Alpha",
     "Programming Language :: Python :: 3",
-    "License :: OSI Approved :: ECPL License",
+    "Programming Language :: Python :: 3.12",
     "Operating System :: OS Independent",
+    "Topic :: Scientific/Engineering",
 ]
-
-# mandatory dependencies for basic functionality
-# Note: d3tools uses version pinning for compatibility
-# For development: uv pip install -e ../d3tools
-# For production: d3tools will be resolved from git+https://github.com/c-hydro/d3tools@main
 dependencies = [
-    "d3tools>=2.3.0,<3.0.0",
-    "numpy~=2.3.5",
-    "rioxarray~=0.20.0",
-    "xarray~=2025.11.0",
+    "cima-d3tools>=3.0,<4.0",
     "requests~=2.32.5",
-    "cfgrib~=0.9.15.0",
-    "eccodeslib~=2.45.1",       #this shouldn't be needed (dependency of cfgrib), but uv somethimes fails to resolve it
-    "netcdf4~=1.7.3",
-    "h5netcdf~=1.7.3",
-    "h5py~=3.15.1",             #only for viirs_downloader
-    "pyhdf~=0.11.6",            #only for modis_downloader
-    "cdsapi~=0.7.7",            #only for cds_downloader
-    "ecmwf-opendata~=0.3.24",   #only for ecmwf_opendata_downloader
-    "aiohttp~=3.13.3",
-    "pydap~=3.5.9",
-    "paramiko~=4.0.0",
-    "dask~=2025.11.0"
 ]
 
 [project.urls]
 Repository = "https://github.com/c-hydro/door"
+Changelog = "https://github.com/c-hydro/door/releases"
 
 [project.optional-dependencies]
-# dependencies for drops data
+raster = ["rioxarray~=0.20.0"]
+netcdf = [
+    "h5netcdf~=1.7.3",
+    "netcdf4~=1.7.3",
+    "pydap~=3.5.9",
+]
+cds = [
+    "cdsapi~=0.7.7",
+    "cfgrib~=0.9.15.0",
+    "eccodeslib~=2.45.1",
+    "netcdf4~=1.7.3",
+]
+earthdata = [
+    "affine>=2.4",
+    "h5netcdf~=1.7.3",
+    "rioxarray~=0.20.0",
+]
+earthdata-hdf = [
+    "h5py~=3.15.1",
+    "pyhdf~=0.11.6",
+    "rioxarray~=0.20.0",
+]
+cdse = [
+    "dask~=2025.11.0",
+    "rioxarray~=0.20.0",
+]
+cdse-s3 = [
+    "boto3~=1.42.2",
+    "dask~=2025.11.0",
+    "rioxarray~=0.20.0",
+]
 drops = [
     "drops2@git+https://github.com/CIMAFoundation/drops2@v0.7.0",
-    "pandas~=2.3.3"
+    "pandas~=2.3.3",
 ]
+forecast-grib = [
+    "cfgrib~=0.9.15.0",
+    "eccodeslib~=2.45.1",
+    "ecmwf-opendata~=0.3.24",
+]
+sftp = ["paramiko~=4.0.0"]
+all = [
+    "affine>=2.4",
+    "boto3~=1.42.2",
+    "cdsapi~=0.7.7",
+    "cfgrib~=0.9.15.0",
+    "dask~=2025.11.0",
+    "drops2@git+https://github.com/CIMAFoundation/drops2@v0.7.0",
+    "eccodeslib~=2.45.1",
+    "ecmwf-opendata~=0.3.24",
+    "h5netcdf~=1.7.3",
+    "h5py~=3.15.1",
+    "netcdf4~=1.7.3",
+    "pandas~=2.3.3",
+    "paramiko~=4.0.0",
+    "pydap~=3.5.9",
+    "pyhdf~=0.11.6",
+    "rioxarray~=0.20.0",
+]
+test = [
+    "build>=1.2",
+    "pytest~=9.0.3",
+    "ruff~=0.15.0",
+    "twine>=6.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]

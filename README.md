@@ -1,0 +1,71 @@
+# DOOR
+
+DOOR provides provider adapters for discovering, retrieving, and normalising
+environmental data. Its Python API uses the public time, spatial, and dataset concepts
+from [D3tools](https://github.com/c-hydro/d3tools), while provider access remains
+independent of D3tools workflow execution.
+
+The 3.0 line is currently an alpha replacement for the legacy script collection. The
+provider-independent contracts in `door.core` are implemented and tested, but legacy
+provider classes are not automatically considered stable or supported.
+
+## Installation
+
+Install the provider-independent package with:
+
+```bash
+python -m pip install cima-door
+```
+
+Provider dependencies are optional. Install only the groups needed by an application,
+for example:
+
+```bash
+python -m pip install "cima-door[cds]"
+python -m pip install "cima-door[earthdata-hdf]"
+python -m pip install "cima-door[cdse-s3]"
+```
+
+Available groups are `raster`, `netcdf`, `cds`, `earthdata`, `earthdata-hdf`, `cdse`,
+`cdse-s3`, `drops`, `forecast-grib`, and `sftp`. The `all` group installs every Python
+dependency, but it cannot provide external tools such as GDAL or CDO.
+
+For development from adjacent checkouts:
+
+```bash
+python -m pip install -e ../d3tools
+python -m pip install -e ".[test,all]"
+```
+
+## Core API
+
+The stable design boundary is exposed from `door.core`:
+
+```python
+from door.core import DownloadRequest
+
+request = DownloadRequest(
+    source="example",
+    product="daily",
+    time=time_range,
+    bounds=bounds,
+    variables=("precipitation",),
+)
+
+with adapter.fetch(request) as result:
+    for item in result:
+        use(item.payload)
+```
+
+Concrete providers are loaded only when selected through the downloader factory or
+imported explicitly. If an optional dependency is missing, DOOR reports the extra that
+provides it instead of failing during `import door`.
+
+## Status and compatibility
+
+The legacy `DOORDownloader` API and provider class imports remain available as
+compatibility interfaces while sources are migrated. New integrations should use the
+request/result contract in `door.core`. Forecast support remains experimental until the
+dual-time provider and persistence contracts are completed.
+
+DOOR requires Python 3.12 or newer and D3tools 3.x. It is licensed under the EUPL 1.2.

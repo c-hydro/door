@@ -131,7 +131,7 @@ def load_source(source: str) -> type[DOORDownloader]:
     except ModuleNotFoundError as error:
         message = (
             f"Source {canonical!r} requires optional dependencies that are not installed. "
-            f"Install them with 'pip install door[{spec.extra}]'."
+            f"Install them with 'pip install cima-door[{spec.extra}]'."
         )
         raise ModuleNotFoundError(message, name=error.name) from error
     return getattr(module, spec.class_name)
