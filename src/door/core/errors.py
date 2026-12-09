@@ -33,6 +33,10 @@ class TransportError(ProviderError):
     """Raised when provider communication fails after the retry policy is exhausted."""
 
 
+class ExternalToolError(ProviderError):
+    """Raised when a required external command is unavailable or fails."""
+
+
 class DataContentError(ProviderError):
     """Base class for provider content that cannot become a valid data item."""
 

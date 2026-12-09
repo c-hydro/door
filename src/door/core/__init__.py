@@ -17,6 +17,7 @@ from .errors import (
     DataValidationError,
     DecodeError,
     DOORError,
+    ExternalToolError,
     PersistenceError,
     ProviderError,
     RequestValidationError,
@@ -24,13 +25,6 @@ from .errors import (
     ResultStateError,
     TransportError,
     UnsupportedRepresentationError,
-)
-from .request import DeliveryRepresentation, DownloadRequest
-from .persistence import (
-    DatasetItemMapper,
-    PersistenceReport,
-    default_dataset_mapping,
-    save_to_d3dataset,
 )
 from .items import (
     DataIdentity,
@@ -43,6 +37,13 @@ from .items import (
     MonitoringIdentity,
     PublicationState,
 )
+from .persistence import (
+    DatasetItemMapper,
+    PersistenceReport,
+    default_dataset_mapping,
+    save_to_d3dataset,
+)
+from .request import DeliveryRepresentation, DownloadRequest
 from .result import (
     AbsenceEvent,
     AbsenceReason,
@@ -75,6 +76,7 @@ __all__ = [
     "DOORError",
     "EnsembleIdentity",
     "EnsembleKind",
+    "ExternalToolError",
     "ForecastDataItem",
     "ForecastIdentity",
     "MonitoringDataItem",
