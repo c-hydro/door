@@ -35,12 +35,12 @@ exceptions, and source rewrites. It should be mined selectively, not merged whol
 it adds roughly 6,600 lines, has no new tests beyond the existing seven factory tests,
 and still inherits several packaging and import problems.
 
-The `architecture_restructure` branch now provides a deliberately stabilised base and an
-implemented provider-independent core contract. This did not attempt to harden every
-transport or migrate a real source. The next work is to make the core releasable and then
-prove it with one simple monitoring provider, not to repair every source in parallel.
+The `architecture_restructure` branch now provides a deliberately stabilised base, an
+implemented provider-independent core contract, and the completed Phase 1C release
+foundation. The next implementation step is to prove the contract with one simple
+monitoring provider, not to repair every source in parallel.
 
-## Current status after stabilisation and core-contract implementation
+## Current status after Phase 1C
 
 The following pre-architecture work is complete on `architecture_restructure`:
 
@@ -64,16 +64,19 @@ The following pre-architecture work is complete on `architecture_restructure`:
 
 The provider-independent `door.core` package now implements requests, delivery
 representations, monitoring and forecast item identity, streaming results, structured
-events, typed errors, static source capabilities, the source-adapter boundary, d3tools
+events, typed errors, static source capabilities, the `DataSource` boundary, d3tools
 persistence, and request-based `get_data()` composition. Synthetic adapters prove both
 monitoring and forecast identity without provider access. Real sources and the existing
 JSON workflow schema have not yet been migrated.
 
-The active suite now has **311 passing tests**. Focused Ruff checks for `door.core` and
-its tests pass, every public core definition has a docstring, `git diff --check` passes,
-and `import door` still registers the same 20 source keys. Package-wide Ruff continues
-to report known legacy findings outside the new core. This is a tested contract baseline,
-not evidence that registered sources are release-ready.
+Phase 1C adds lazy registration and dependency extras, side-effect-free shared client
+construction, canonical safe acquisition utilities under `door.utils`, compatibility
+exports under `door.transport`, bounded provider HTTP operations, release-aligned CI and
+trusted-publishing workflows, and local distribution verification. The active suite now
+has **517 passing tests**. The CI-scoped Ruff check and `git diff --check` pass. A built
+3.0.0a0 wheel imports in a clean Python 3.12 environment without loading provider
+modules, and the `drops` and `pyhdf` extras resolve. This is a release-safe foundation,
+not evidence that registered sources are stable.
 
 ## Scope and evidence
 
@@ -325,15 +328,14 @@ Adopt session-based clients, connect/read timeouts, bounded exponential backoff 
 jitter, `.part` downloads plus atomic rename, typed exceptions, safe subprocess argument
 lists, TLS verification, and explicit `close()`/context management.
 
-### P0: release automation is incomplete
+### P0: release automation was incomplete — resolved in Phase 1C
 
-The only workflow is a tag-triggered changelog/release upload. There is no CI workflow
-for tests, lint, packaging, supported Python versions, d3tools compatibility, docs, or
-example validation. The release action uploads only `CHANGELOG.md`; it does not build or
-publish the Python distribution.
+At the initial review, the only workflow was a tag-triggered changelog/release upload.
+There was no CI workflow for tests, lint, packaging, supported Python versions, d3tools
+compatibility, docs, or example validation. The release action uploaded only
+`CHANGELOG.md`; it did not build or publish the Python distribution.
 
-Copying d3tools CI mechanically is not necessary, but DOOR should use the same release
-quality model:
+Phase 1C now implements the same release quality model used by D3tools:
 
 - pull request CI on the minimal install;
 - source-extra matrix where feasible;
@@ -624,7 +626,7 @@ error, capability, provider-adapter, persistence, and compatibility-composition
 semantics. Synthetic monitoring and forecast adapters prove the boundary before a real
 provider migration.
 
-### Phase 1C: make the new core releasable
+### Phase 1C: make the new core releasable — complete
 
 1. Repair package metadata, README, versioning, license classifiers, and d3tools 3 range.
 2. Split mandatory dependencies from source extras and implement lazy registration.
@@ -633,6 +635,11 @@ provider migration.
    subprocess utilities.
 5. Add CI, clean-wheel tests, Ruff configuration, and unit/contract tests.
 6. Add explicit public exports and compatibility aliases with deprecation policy.
+
+All six outcomes are implemented and locally verified. GitHub-hosted CI and trusted
+publishing remain operational gates requiring a pushed branch and configured repository
+environments; no package publication was performed. The detailed record and pre-release
+decisions are in `docs/notes/phase-1c-status.md`.
 
 ### Phase 2: d3tools 3 integration
 

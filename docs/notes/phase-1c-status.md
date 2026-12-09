@@ -2,13 +2,14 @@
 
 Last updated: 2026-12-09
 
-Phase 1C is substantially implemented on `architecture_restructure`, but it is not yet
-marked complete. This note is the handoff source of truth for the remaining release work.
+Phase 1C implementation is complete on `architecture_restructure`. This note records the
+delivered release foundation, its local verification, and the external release decisions
+that remain before publication.
 
 The agreed follow-up naming and source-organisation decisions are recorded in
 `docs/notes/source-structure-decisions.md`. In particular, shared acquisition helpers
-will move from `door.transport` to `door.utils`, and the provider contract will be named
-`DataSource` rather than `SourceAdapter` before the first real-source migration.
+now live under `door.utils`, and the provider contract is named `DataSource` with
+`SourceAdapter` retained as a compatibility alias.
 
 ## Completed
 
@@ -34,40 +35,47 @@ will move from `door.transport` to `door.utils`, and the provider contract will 
   metadata checks, clean-wheel minimal-import verification, artifact upload, and a
   trusted-PyPI publication workflow. The explicit public surface and 3.x deprecation
   policy are recorded in `docs/notes/public-api-compatibility.md`.
+- `0649808` makes `door.utils` the canonical shared acquisition namespace and keeps
+  `door.transport` as a thin identity-preserving compatibility layer.
+- `b5880bd` names the provider contract `DataSource`, updates internal tests and
+  documentation, and retains `SourceAdapter = DataSource` during migration.
+- `0b80044` routes all remaining direct `requests` operations through the shared bounded
+  HTTP policy. Focused mocks cover JRA, EDOGDO, ICON ancillary retrieval, and CDSE token
+  retrieval; a package-wide static test rejects future direct request calls.
+- `406da00` aligns CI and release automation with D3tools: `v*` production tags, manual
+  TestPyPI dispatch, release-note and tag validation, one validated artifact bundle,
+  trusted publication before GitHub Release creation, current action versions, `main`
+  branch CI, artifact failure checks, and retirement of the competing legacy workflow.
 
 ## Verification completed
 
-- Final full suite after the CI and public-export changes: **429 passed**.
-- Ruff passes for `src/door/core`, `src/door/transport`, the lazy registry, and all
-  active tests.
+- Final full suite: **517 passed**.
+- Ruff passes for the CI-enforced core, canonical shared utilities, compatibility
+  namespace, lazy registry, and all active tests.
 - `git diff --check` passes.
+- The 3.0.0a0 sdist and wheel build locally and pass `twine check`; wheel contents were
+  inspected and contain the canonical utilities without cache artifacts.
+- A fresh Python 3.12 environment installed the wheel and mandatory dependencies from
+  published indexes, imported `door`, `door.core`, `door.utils`, and `door.transport`,
+  and loaded no concrete provider module.
+- Separate Python 3.12 resolution installed and imported the `drops` VCS extra and
+  `pyhdf` successfully.
 
-A local sdist/wheel build was not possible in the shared environment because it does not contain
-the `build` frontend; the new clean GitHub Actions job is configured to perform that
-check, but has not yet run.
+The GitHub-hosted CI, TestPyPI trusted-publishing dispatch, and production trusted
+publishing path have not been executed because this work did not authorise pushing the
+branch, creating tags, or publishing packages. They remain release-operation gates, not
+unfinished Phase 1C implementation.
 
-## Remaining before Phase 1C can be marked complete
+## Decisions before release or Phase 3
 
-1. Move the new shared safety modules from `door.transport` into the canonical
-   `door.utils` namespace without duplicating their implementations. Update imports,
-   public exports, tests, and documentation; retain a temporary re-export only if useful
-   during the branch transition.
-2. Rename the new provider base contract from `SourceAdapter` to `DataSource`, retaining
-   `SourceAdapter` as a compatibility alias while existing internal references are
-   updated.
-3. Replace the remaining direct, unbounded `requests` calls with the shared HTTP utility:
-   JRA (one), EDOGDO (two), ICON ancillary retrieval (one), and CDSE token retrieval
-   (one). Add focused mocked tests for each changed operation.
-4. Run the new CI workflow and fix any clean-install, extras-resolution, build, wheel,
-   metadata, or trusted-publishing dry-run issue it exposes. In particular, confirm that
-   the `drops` VCS extra and `pyhdf` resolve on the supported Python 3.12 runner.
-5. Inspect the built wheel contents and verify a genuinely minimal environment can
-   import `door`, `door.core`, and the canonical shared utilities without provider SDKs.
-6. Decide whether the development version remains `3.0.0a0` for the first published
-   prerelease and confirm the eventual release tag/default-branch cutover. Publication
-   itself is not authorised by Phase 1C implementation work.
-7. Re-run the full suite, scoped Ruff check, and `git diff --check`, then update the main
-   architecture review to mark Phase 1C complete.
-
-Provider migration and certification remain Phase 3. The remaining legacy adapters are
-not stable merely because their imports and shared infrastructure are release-safe.
+1. Keep `3.0.0a0` as the first prerelease version. Use tag `v3.0.0a0` only after the
+   replacement-history branch and repository default-branch cutover are approved.
+2. Push the branch and require the new CI workflow to pass before any TestPyPI dispatch.
+3. Configure and review the `testpypi` and `pypi` trusted-publishing environments, then
+   run manual TestPyPI publication before creating a production tag.
+4. Preserve the legacy-history cutover plan: archive/tag the legacy line, select the
+   replacement release commit, and change the default branch without merging unrelated
+   histories.
+5. Begin Phase 3 with one simple monitoring source. Do not treat the remaining legacy
+   adapters as stable merely because their imports and shared infrastructure are now
+   release-safe.
