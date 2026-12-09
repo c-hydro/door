@@ -1,4 +1,4 @@
-"""Synthetic contract tests for monitoring and forecast source adapters."""
+"""Synthetic contract tests for monitoring and forecast data sources."""
 
 import datetime as dt
 
@@ -10,6 +10,7 @@ from door.core import (
     AbsenceReason,
     ConfigurationError,
     CredentialMechanism,
+    DataSource,
     DataValidationError,
     DeliveryRepresentation,
     DownloadRequest,
@@ -23,7 +24,6 @@ from door.core import (
     PublicationState,
     RepresentationCapabilities,
     RequestValidationError,
-    SourceAdapter,
     SourceCapabilities,
     SupportStatus,
     TimeModel,
@@ -71,8 +71,8 @@ _FORECAST_CAPABILITIES = SourceCapabilities(
 )
 
 
-class _SyntheticMonitoringAdapter(SourceAdapter):
-    """Monitoring adapter whose operations are fully observable in tests."""
+class _SyntheticMonitoringSource(DataSource):
+    """Monitoring source whose operations are fully observable in tests."""
 
     capabilities = _MONITORING_CAPABILITIES
 
@@ -126,8 +126,8 @@ class _Destination:
         self.writes.append((data.read_bytes(), time, metadata, tags))
 
 
-class _SyntheticForecastAdapter(SourceAdapter):
-    """Forecast adapter yielding one complete deterministic run identity."""
+class _SyntheticForecastSource(DataSource):
+    """Forecast source yielding one complete deterministic run identity."""
 
     capabilities = _FORECAST_CAPABILITIES
 
@@ -182,17 +182,17 @@ def _forecast_request() -> DownloadRequest:
     )
 
 
-class TestSourceAdapterBoundary:
+class TestDataSourceBoundary:
     """Test common validation and provider lifecycle behavior."""
 
     def test_capabilities_are_available_without_adapter_construction(self):
         assert (
-            _SyntheticMonitoringAdapter.source_capabilities()
+            _SyntheticMonitoringSource.source_capabilities()
             is _MONITORING_CAPABILITIES
         )
 
     def test_missing_static_capabilities_are_rejected(self):
-        class MissingCapabilities(SourceAdapter):
+        class MissingCapabilities(DataSource):
             def _fetch(self, request):
                 return DownloadResult(lambda context: [])
 
@@ -200,7 +200,7 @@ class TestSourceAdapterBoundary:
             MissingCapabilities.source_capabilities()
 
     def test_static_validation_precedes_adapter_fetch(self):
-        adapter = _SyntheticMonitoringAdapter()
+        adapter = _SyntheticMonitoringSource()
         request = _monitoring_request(variables=("temperature",))
 
         with pytest.raises(RequestValidationError, match="unsupported variables"):
@@ -209,7 +209,7 @@ class TestSourceAdapterBoundary:
         assert adapter.operations == []
 
     def test_fetch_builds_result_without_running_provider_operation(self):
-        adapter = _SyntheticMonitoringAdapter()
+        adapter = _SyntheticMonitoringSource()
 
         result = adapter.fetch(_monitoring_request())
 
@@ -217,7 +217,7 @@ class TestSourceAdapterBoundary:
         assert not result.closed
 
     def test_provider_work_runs_through_result_stream(self):
-        adapter = _SyntheticMonitoringAdapter()
+        adapter = _SyntheticMonitoringSource()
         result = adapter.fetch(_monitoring_request())
 
         with result:
@@ -230,7 +230,7 @@ class TestSourceAdapterBoundary:
         assert adapter.operations == ["build-result", "provider-operation"]
 
     def test_expected_absence_is_an_event_not_an_item_or_exception(self):
-        adapter = _SyntheticMonitoringAdapter(missing=True)
+        adapter = _SyntheticMonitoringSource(missing=True)
         result = adapter.fetch(_monitoring_request())
 
         with result:
@@ -243,7 +243,7 @@ class TestSourceAdapterBoundary:
         assert not result.summary.failed
 
     def test_provider_error_propagates_and_marks_result_failed(self):
-        adapter = _SyntheticMonitoringAdapter(
+        adapter = _SyntheticMonitoringSource(
             error=TransportError("synthetic transport failure")
         )
         result = adapter.fetch(_monitoring_request())
@@ -256,7 +256,7 @@ class TestSourceAdapterBoundary:
         assert not result.summary.completed
 
     def test_adapter_contract_rejects_non_result(self):
-        class InvalidAdapter(SourceAdapter):
+        class InvalidAdapter(DataSource):
             capabilities = _MONITORING_CAPABILITIES
 
             def _fetch(self, request):
@@ -265,12 +265,17 @@ class TestSourceAdapterBoundary:
         with pytest.raises(TypeError, match="DownloadResult"):
             InvalidAdapter().fetch(_monitoring_request())
 
+    def test_source_adapter_is_a_compatibility_alias(self):
+        from door.core import SourceAdapter
+
+        assert SourceAdapter is DataSource
+
     def test_fetch_requires_download_request(self):
         with pytest.raises(RequestValidationError, match="DownloadRequest"):
-            _SyntheticMonitoringAdapter().fetch(object())
+            _SyntheticMonitoringSource().fetch(object())
 
     def test_get_data_composes_fetch_and_persistence_and_returns_none(self):
-        adapter = _SyntheticMonitoringAdapter()
+        adapter = _SyntheticMonitoringSource()
         destination = _Destination()
 
         returned = adapter.get_data(_monitoring_request(), destination)
@@ -286,7 +291,7 @@ class TestSourceAdapterBoundary:
         assert tags["variable"] == "rain"
 
     def test_get_data_missing_event_performs_no_write(self):
-        adapter = _SyntheticMonitoringAdapter(missing=True)
+        adapter = _SyntheticMonitoringSource(missing=True)
         destination = _Destination()
 
         returned = adapter.get_data(_monitoring_request(), destination)
@@ -295,7 +300,7 @@ class TestSourceAdapterBoundary:
         assert destination.writes == []
 
     def test_get_data_provider_failure_is_not_a_persistence_failure(self):
-        adapter = _SyntheticMonitoringAdapter(
+        adapter = _SyntheticMonitoringSource(
             error=TransportError("synthetic transport failure")
         )
 
@@ -307,7 +312,7 @@ class TestSyntheticForecastContract:
     """Prove forecast items preserve all approved temporal dimensions."""
 
     def test_forecast_result_has_issue_valid_lead_and_ensemble_identity(self):
-        adapter = _SyntheticForecastAdapter()
+        adapter = _SyntheticForecastSource()
         result = adapter.fetch(_forecast_request())
 
         with result:

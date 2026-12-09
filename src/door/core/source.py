@@ -1,4 +1,4 @@
-"""Provider adapter boundary for the core download contract."""
+"""Data-source boundary for the core download contract."""
 
 from abc import ABC, abstractmethod
 from typing import ClassVar
@@ -12,13 +12,13 @@ from .request import DownloadRequest
 from .result import DownloadResult
 
 
-class SourceAdapter(ABC):
-    """Base class for side-effect-free provider adapter construction.
+class DataSource(ABC):
+    """Base class for side-effect-free provider source construction.
 
     Subclasses publish static `capabilities` at class level and implement
     `_fetch()` by constructing a `DownloadResult`. Authentication, provider
     connections, filesystem discovery, and downloads belong inside explicit result
-    operations rather than module import or adapter construction.
+    operations rather than module import or source construction.
 
     Attributes:
         capabilities: Provider-independent source metadata usable without creating an
@@ -51,7 +51,7 @@ class SourceAdapter(ABC):
             request: Complete provider-independent selection and delivery request.
 
         Returns:
-            Context-managed result backed by this adapter's provider implementation.
+            Context-managed result backed by this source's provider implementation.
 
         Raises:
             ConfigurationError: If subclass capabilities are missing or malformed.
@@ -106,3 +106,7 @@ class SourceAdapter(ABC):
     def _fetch(self, request: DownloadRequest) -> DownloadResult:
         """Construct the lazy result for an already validated request."""
         raise NotImplementedError
+
+
+# Compatibility name retained while pre-release internal users migrate.
+SourceAdapter = DataSource

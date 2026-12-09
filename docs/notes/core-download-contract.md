@@ -20,10 +20,10 @@ The provider-independent core now includes:
   absence and warning events, and reports partial progress;
 - typed request, provider, content, lifecycle, and persistence errors;
 - static source, product, qualifier, representation, credential, and support metadata;
-- a `SourceAdapter` boundary that validates before constructing a lazy result;
+- a `DataSource` boundary that validates before constructing a lazy result;
 - a separate `save_to_d3dataset()` function with partial reports and injectable
   destination mapping; and
-- a request-based `SourceAdapter.get_data()` compatibility convenience that composes the
+- a request-based `DataSource.get_data()` compatibility convenience that composes the
   same `fetch()` and persistence paths and continues returning `None`.
 
 Focused tests exercise the complete core recursively, including synthetic monitoring and

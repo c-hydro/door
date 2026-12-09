@@ -53,7 +53,7 @@ from .result import (
     ResultEvent,
     WarningEvent,
 )
-from .source import SourceAdapter
+from .source import DataSource, SourceAdapter
 
 __all__ = [
     "AuthenticationError",
@@ -64,6 +64,7 @@ __all__ = [
     "CredentialMechanism",
     "DataContentError",
     "DataValidationError",
+    "DataSource",
     "DatasetItemMapper",
     "DecodeError",
     "DataIdentity",

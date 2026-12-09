@@ -3,7 +3,7 @@
 DOOR 3 exposes three deliberate public surfaces:
 
 - `door.core` contains the provider-independent request, capability, item, result,
-  persistence, source-adapter, and typed-error contracts;
+  persistence, data-source, and typed-error contracts;
 - `door.utils` contains shared credential, retry, HTTP, archive, and external-tool
   utilities for provider implementations; `door.transport` temporarily re-exports the
   same objects for branch compatibility; and
@@ -34,4 +34,6 @@ replacements belong to later phases.
 
 The `Downloader` name is an intentional alias of `DOORDownloader`. Direct imports from
 provider implementation modules remain possible but are not a stable extension point;
-new provider code should implement the `door.core.SourceAdapter` contract.
+new provider code should implement the `door.core.DataSource` contract.
+`SourceAdapter` is retained as an identity-preserving compatibility alias during the
+pre-release migration.
