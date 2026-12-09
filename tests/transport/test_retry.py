@@ -2,7 +2,7 @@
 
 import pytest
 
-from door.transport import RetryPolicy
+from door.utils import RetryPolicy
 
 
 def test_retry_delay_is_exponential_bounded_and_jittered():

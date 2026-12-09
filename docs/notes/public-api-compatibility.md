@@ -4,8 +4,9 @@ DOOR 3 exposes three deliberate public surfaces:
 
 - `door.core` contains the provider-independent request, capability, item, result,
   persistence, source-adapter, and typed-error contracts;
-- `door.transport` contains shared credential, retry, HTTP, archive, and external-tool
-  utilities for provider implementations; and
+- `door.utils` contains shared credential, retry, HTTP, archive, and external-tool
+  utilities for provider implementations; `door.transport` temporarily re-exports the
+  same objects for branch compatibility; and
 - the package root retains `DOORDownloader`, its `Downloader` alias, source discovery,
   and lazy legacy provider-class exports during migration.
 

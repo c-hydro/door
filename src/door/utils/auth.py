@@ -3,7 +3,8 @@
 import os
 from collections.abc import Mapping
 
-from door.transport import CredentialResolver, HTTPTransport
+from door.utils.credentials import CredentialResolver
+from door.utils.http import HTTPTransport
 
 
 def get_credentials(
@@ -15,7 +16,7 @@ def get_credentials(
 ) -> str:
     """Resolve legacy string credentials from environment variables or netrc.
 
-    New code should use `door.transport.CredentialResolver`, which retains username and
+    New code should use `door.utils.CredentialResolver`, which retains username and
     password as a redacted structured value. Remote validation occurs only when the
     caller explicitly supplies `test_url`.
     """

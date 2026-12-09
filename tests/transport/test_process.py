@@ -5,7 +5,7 @@ import sys
 import pytest
 
 from door.core import ExternalToolError
-from door.transport import run_command
+from door.utils import run_command
 
 
 def test_run_command_captures_successful_output():

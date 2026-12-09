@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from door.core import AuthenticationError
-from door.transport import CredentialResolver, Credentials
+from door.utils import CredentialResolver, Credentials
 
 
 def test_credentials_do_not_expose_password_in_repr():

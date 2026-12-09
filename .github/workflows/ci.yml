@@ -25,6 +25,12 @@ jobs:
         run: >-
           python -m ruff check
           src/door/core
+          src/door/utils/__init__.py
+          src/door/utils/archives.py
+          src/door/utils/credentials.py
+          src/door/utils/http.py
+          src/door/utils/processes.py
+          src/door/utils/retry.py
           src/door/transport
           src/door/data_sources/registry.py
           tests
@@ -55,6 +61,7 @@ jobs:
           import sys
           import door
           import door.core
+          import door.utils
           import door.transport
 
           providers = [

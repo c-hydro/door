@@ -14,7 +14,7 @@ import os
 import ftplib
 
 from .core.errors import ProviderError
-from .transport import HTTPTransport
+from .utils import HTTPTransport
 from .utils.io import check_download, handle_missing
 
 from d3tools import spatial as sp

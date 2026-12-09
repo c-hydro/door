@@ -9,7 +9,7 @@ import zipfile
 import pytest
 
 from door.core import DataContentError
-from door.transport import decompress_bz2, decompress_gzip, safe_extract_tar, safe_extract_zip
+from door.utils import decompress_bz2, decompress_gzip, safe_extract_tar, safe_extract_zip
 
 
 def test_safe_extract_tar_accepts_regular_members(tmp_path):

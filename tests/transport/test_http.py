@@ -4,7 +4,7 @@ import pytest
 import requests
 
 from door.core import AuthenticationError, TransportError
-from door.transport import HTTPTransport, RetryPolicy
+from door.utils import HTTPTransport, RetryPolicy
 
 
 class _Response:

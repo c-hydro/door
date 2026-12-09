@@ -6,7 +6,7 @@ from typing import Generator
 import time
 
 from ...base_downloaders import FTPDownloader
-from ...transport import run_command
+from ...utils import run_command
 
 from ...utils.auth import get_credentials
 from ...utils.io import decompress_bz2

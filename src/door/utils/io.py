@@ -7,12 +7,12 @@ from pathlib import Path
 
 from d3tools.parse.parse_utils import format_dict
 
-from door.transport import (
+from door.utils import (
     HTTPTransport,
     decompress_gzip,
     safe_extract_tar,
 )
-from door.transport import (
+from door.utils import (
     decompress_bz2 as _decompress_bz2,
 )
 

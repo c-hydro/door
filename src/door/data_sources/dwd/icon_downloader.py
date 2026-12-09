@@ -7,7 +7,7 @@ import xarray as xr
 import requests
 
 from ...base_downloaders import URLDownloader
-from ...transport import run_command
+from ...utils import run_command
 from ...utils.io import untar_file, decompress_bz2
 from ...utils.netcdf import save_netcdf
 

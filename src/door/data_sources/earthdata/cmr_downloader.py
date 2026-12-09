@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Optional
 
 from ...base_downloaders import DOORDownloader
-from ...transport import HTTPTransport, RetryPolicy
+from ...utils import HTTPTransport, RetryPolicy
 from ...utils.auth import get_credentials
 
 from d3tools.spatial import BoundingBox
