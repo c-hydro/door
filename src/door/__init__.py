@@ -1,2 +1,18 @@
-from .base_downloaders import Downloader
-from .data_sources import *
+"""Public interfaces for DOOR data retrieval."""
+
+from .base_downloaders import DOORDownloader, Downloader
+from .data_sources.registry import SOURCE_CLASS_NAMES, available_sources, load_export
+
+__all__ = ["DOORDownloader", "Downloader", "available_sources", *SOURCE_CLASS_NAMES]
+
+
+def __getattr__(name: str):
+    """Load legacy downloader class exports on first access."""
+    value = load_export(name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    """Return module attributes including lazy compatibility exports."""
+    return sorted(set(globals()) | set(__all__))

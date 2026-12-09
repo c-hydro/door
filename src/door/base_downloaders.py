@@ -99,7 +99,21 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
     @classmethod
     def get_subclass(cls, source: str):
         source = cls.get_source(source)
-        Subclass: 'Dataset'|None = cls.subclasses.get(source)
+        Subclass: 'DOORDownloader' | None = cls.subclasses.get(source)
+        if Subclass is None and isinstance(source, str):
+            Subclass = next(
+                (
+                    subclass
+                    for key, subclass in cls.subclasses.items()
+                    if key.casefold() == source.casefold()
+                ),
+                None,
+            )
+        if Subclass is None:
+            from .data_sources.registry import canonical_source, load_source
+
+            source = canonical_source(source)
+            Subclass = load_source(source)
         if Subclass is None:
             raise ValueError(f"Invalid data source: {source}")
         return Subclass

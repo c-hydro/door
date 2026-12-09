@@ -1,15 +1,17 @@
-from .chirps import *
-from .earthdata import *
-from .dwd import *
-from .ecmwf_opendata import *
-from .cds import *
-from .hsaf import *
-from .drops2 import *
-from .persiann import *
-from .jaxa import *
-from .noaa import *
-from .eobs import *
-from .jra import *
-from .lsa_saf import *
-from .cdse import *
-from .edogdo import *
+"""Built-in data sources loaded only when selected or imported explicitly."""
+
+from .registry import SOURCE_CLASS_NAMES, available_sources, load_export, load_source
+
+__all__ = [*SOURCE_CLASS_NAMES, "available_sources", "load_source"]
+
+
+def __getattr__(name: str):
+    """Load legacy downloader class exports on first access."""
+    value = load_export(name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    """Return module attributes including lazy compatibility exports."""
+    return sorted(set(globals()) | set(__all__))
