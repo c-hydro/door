@@ -1,25 +1,26 @@
 from __future__ import annotations
 
+import datetime as dt
+import ftplib
+import logging
+import os
+import tempfile
+from abc import ABC, ABCMeta
 from collections.abc import Mapping
 from copy import deepcopy
-from typing import Optional, Iterable, Sequence
-import logging
-from abc import ABC, ABCMeta, abstractmethod
-import datetime as dt
+from typing import Iterable, Optional, Sequence
 
-import tempfile
 import xarray as xr
-import os
-
-import ftplib
-
-from .core.errors import ProviderError
-from .utils import HTTPTransport
-from .utils.io import check_download, handle_missing
-
 from d3tools import spatial as sp
 from d3tools import timestepping as ts
 from d3tools.data import Dataset
+
+from .core.errors import ProviderError
+from .core.registry import DataSourceRegistry, data_source_registry
+from .core.source import DataSource
+from .utils import HTTPTransport
+from .utils.io import check_download, handle_missing
+
 
 class MetaDOORDownloader(ABCMeta):
     def __init__(cls, name, bases, attrs):
@@ -30,8 +31,12 @@ class MetaDOORDownloader(ABCMeta):
             cls.subclasses[attrs['source']] = cls
 
 class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
-    """
-    Base class for all DOOR downloaders.
+    """Public facade and compatibility base for DOOR data retrieval.
+
+    When constructed with a source registered in `DataSourceRegistry`, the instance
+    retains request defaults and resolves a provider-independent `DataSource` lazily.
+    Legacy subclasses may continue calling the no-argument constructor and using the
+    existing `_get_data_ts()` lifecycle during migration.
     """
 
     name = "DOOR_Downloader"
@@ -39,9 +44,77 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
 
     single_temp_folder = False
     separate_vars = False
+    _new_contract_registry = data_source_registry
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        source: str | None = None,
+        source_registry: DataSourceRegistry | None = None,
+        product: str | None = None,
+        variables: Sequence[str] | None = None,
+        bounds: sp.BoundingBox | list[float] | tuple[float] | Dataset | str | None = None,
+        destination: Dataset | Mapping | str | None = None,
+        representation=None,
+        qualifiers: Mapping | None = None,
+        options: Mapping | None = None,
+    ) -> None:
+        """Create a facade or initialise a legacy downloader base.
+
+        Args:
+            source: New-contract source key or alias. `None` selects the legacy base
+                lifecycle used by existing subclasses.
+            source_registry: Registry used to resolve `source`. Defaults to the shared
+                provider-independent registry.
+            product: Optional source product retained as a request default.
+            variables: Optional variables retained as request defaults.
+            bounds: Optional spatial bounds retained as a request default.
+            destination: Optional d3tools destination used by later persistence calls.
+            representation: Optional delivery representation retained as a request
+                default.
+            qualifiers: Optional identity qualifier defaults.
+            options: Optional operational option defaults.
+
+        Raises:
+            TypeError: If the registry, mappings, or destination configuration is
+                invalid.
+            ValueError: If `source` is not registered or bounds are invalid.
+
+        Note:
+            Construction does not create the selected `DataSource`. Caller-owned
+            default containers are copied before they are retained.
+        """
         self.log = logging.getLogger("door." + self.name)
+        self._data_source = None
+        self._data_source_registry = source_registry or self._new_contract_registry
+        self._contract_source = None
+        self._request_defaults = {}
+        if source is None:
+            return
+        if not isinstance(self._data_source_registry, DataSourceRegistry):
+            raise TypeError("'source_registry' must be a DataSourceRegistry or None")
+        self._contract_source = self._data_source_registry.canonical_source(source)
+        if qualifiers is not None and not isinstance(qualifiers, Mapping):
+            raise TypeError("'qualifiers' must be a mapping or None")
+        if options is not None and not isinstance(options, Mapping):
+            raise TypeError("'options' must be a mapping or None")
+        self._request_defaults = {
+            "product": product,
+            "variables": self._copy_option_value(variables),
+            "representation": self._copy_option_value(representation),
+            "qualifiers": self._copy_option_value(qualifiers or {}),
+            "options": self._copy_option_value(options or {}),
+        }
+        self.set_bounds(bounds)
+        self.set_destination(destination)
+
+    def _resolve_data_source(self) -> DataSource:
+        """Return the selected adapter, constructing it on first use."""
+        if self._contract_source is None:
+            raise TypeError("legacy downloaders do not have a composed DataSource")
+        if self._data_source is None:
+            self._data_source = self._data_source_registry.create(self._contract_source)
+        return self._data_source
 
     ## CLASS METHODS FOR FACTORY
     @classmethod
@@ -79,8 +152,6 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
         if source is None:
             raise ValueError("No data source specified in downloader options")
 
-        Subclass: 'DOORDownloader' = cls.get_subclass(source)
-
         bdo = {}
         bdo['bounds'] = init_options.pop('bounds', None)
         bdo['destination'] = init_options.pop('destination', None)
@@ -90,6 +161,22 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
             bdo['options'] = {}
         if not isinstance(bdo['options'], Mapping):
             raise TypeError("'options' must be a mapping")
+
+        if cls is DOORDownloader:
+            try:
+                cls._new_contract_registry.canonical_source(source)
+            except ValueError:
+                pass
+            else:
+                return cls(
+                    source=source,
+                    bounds=bdo['bounds'],
+                    destination=bdo['destination'],
+                    options=bdo['options'],
+                    **init_options,
+                )
+
+        Subclass: 'DOORDownloader' = cls.get_subclass(source)
 
         downloader = Subclass(*args, **init_options)
         downloader.set_bounds(bdo['bounds'])
@@ -362,7 +449,6 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
         if not data_written:
             self.log.warning(f'No data found for timestep {timestep}')
 
-    @abstractmethod
     def _get_data_ts(
         self,
         timestep: ts.TimeStep,

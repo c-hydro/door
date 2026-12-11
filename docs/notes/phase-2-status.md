@@ -28,3 +28,14 @@ constructs an adapter, authenticates, or contacts a provider.
 The existing lazy legacy registry remains unchanged. It continues resolving the 20
 source-specific `DOORDownloader` subclasses and package compatibility exports while the
 facade and providers migrate incrementally.
+
+## Facade construction seam
+
+`DOORDownloader` can now be constructed directly with a source registered in the
+provider-independent registry. It retains copied product, variable, representation,
+qualifier, operational-option, bounds, and destination defaults. The selected
+`DataSource` is constructed only on first resolution and then reused by the facade.
+
+`DOORDownloader.from_options()` checks the new registry first. Registered
+new-contract sources produce the concrete facade; all other source keys continue
+through the legacy subclass factory and their existing `_get_data_ts()` lifecycle.
