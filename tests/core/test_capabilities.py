@@ -91,7 +91,6 @@ def _capabilities(**overrides) -> SourceCapabilities:
 def _request(**overrides) -> DownloadRequest:
     """Build a request valid for representative capabilities."""
     values = {
-        "source": "example",
         "product": None,
         "variables": ("rain",),
         "time": TimeRange(
@@ -219,8 +218,8 @@ class TestCapabilityDefinitions:
 class TestCapabilityRequestValidation:
     """Test provider-free request validation against static metadata."""
 
-    def test_valid_request_selects_default_product_and_alias(self):
-        product = _capabilities().validate_request(_request(source="EXAMPLE-LEGACY"))
+    def test_valid_request_selects_default_product(self):
+        product = _capabilities().validate_request(_request())
 
         assert product.name == "analysis"
 
@@ -238,7 +237,6 @@ class TestCapabilityRequestValidation:
     @pytest.mark.parametrize(
         ("overrides", "message"),
         [
-            ({"source": "other"}, "does not match"),
             ({"product": "other"}, "unsupported product"),
             ({"variables": ("wind",)}, "unsupported variables"),
             ({"qualifiers": {"level": "surface", "other": 1}}, "unsupported qualifiers"),

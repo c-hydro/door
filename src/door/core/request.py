@@ -75,7 +75,6 @@ class DownloadRequest:
     may retrieve additional input periods to construct the requested outputs.
 
     Attributes:
-        source: Registered source key or alias.
         product: Optional source-defined dataset family or collection.
         variables: One or more requested variable names.
         time: Desired output range expressed with the public d3tools time model.
@@ -97,7 +96,6 @@ class DownloadRequest:
         box. Later mutation of caller-owned objects does not change the selection.
     """
 
-    source: str
     variables: Sequence[str]
     time: TimeRange
     product: str | None = None
@@ -110,7 +108,6 @@ class DownloadRequest:
 
     def __post_init__(self) -> None:
         """Validate the selection and detach it from caller-owned mutable values."""
-        object.__setattr__(self, "source", _optional_name(self.source, "source", False))
         object.__setattr__(
             self, "product", _optional_name(self.product, "product", True)
         )

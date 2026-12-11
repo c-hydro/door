@@ -439,22 +439,13 @@ class SourceCapabilities:
             The selected product capability record.
 
         Raises:
-            RequestValidationError: If the source, product, variables, or qualifiers
-                are unsupported or ambiguous.
+            RequestValidationError: If the product, variables, or qualifiers are
+                unsupported or ambiguous.
             UnsupportedRepresentationError: If the requested delivery representation
                 is unsupported.
         """
         if not isinstance(request, DownloadRequest):
             raise RequestValidationError("'request' must be a DownloadRequest")
-        accepted_sources = {
-            self.source.casefold(),
-            *(alias.casefold() for alias in self.aliases),
-        }
-        if request.source.casefold() not in accepted_sources:
-            raise RequestValidationError(
-                f"request source '{request.source}' does not match '{self.source}'"
-            )
-
         if request.product is None:
             defaults = [product for product in self.products if product.default]
             if not defaults:

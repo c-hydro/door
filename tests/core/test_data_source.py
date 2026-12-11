@@ -158,7 +158,6 @@ class _SyntheticForecastSource(DataSource):
 def _monitoring_request(**overrides) -> DownloadRequest:
     """Build a valid synthetic monitoring request."""
     values = {
-        "source": "synthetic",
         "product": None,
         "variables": ("rain",),
         "time": TimeRange(
@@ -174,7 +173,6 @@ def _forecast_request() -> DownloadRequest:
     """Build a valid synthetic forecast-run request."""
     issue_time = dt.datetime(2024, 1, 1)
     return DownloadRequest(
-        source="synthetic-forecast",
         product=None,
         variables=("rain",),
         time=TimeRange(issue_time, issue_time),

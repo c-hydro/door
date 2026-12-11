@@ -21,7 +21,6 @@ def _time_range() -> TimeRange:
 def _request(**overrides) -> DownloadRequest:
     """Build a valid request with selected fields replaced."""
     values = {
-        "source": "example",
         "product": "analysis",
         "variables": ("rain",),
         "time": _time_range(),
@@ -89,9 +88,8 @@ class TestDownloadRequest:
     """Test generic request validation and defensive copies."""
 
     def test_normalizes_names_and_defaults(self):
-        request = _request(source=" example ", product=" analysis ", variables=[" rain "])
+        request = _request(product=" analysis ", variables=[" rain "])
 
-        assert request.source == "example"
         assert request.product == "analysis"
         assert request.variables == ("rain",)
         assert request.bounds is None
@@ -101,11 +99,6 @@ class TestDownloadRequest:
 
     def test_product_may_be_omitted(self):
         assert _request(product=None).product is None
-
-    @pytest.mark.parametrize("source", ["", "  ", None, 1])
-    def test_invalid_source_is_rejected(self, source):
-        with pytest.raises(RequestValidationError, match="source"):
-            _request(source=source)
 
     @pytest.mark.parametrize("product", ["", "  ", 1])
     def test_invalid_product_is_rejected(self, product):
