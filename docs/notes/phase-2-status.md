@@ -52,3 +52,11 @@ Variables must be configured explicitly at the facade or call level. Representat
 mappings are accepted as a convenience and normalised to `DeliveryRepresentation`.
 Invalid and failed builds leave retained defaults unchanged; legacy downloader
 subclasses cannot use this provider-bound request path.
+
+## Standalone fetch path
+
+`DOORDownloader.fetch()` builds one request and passes that exact object to the lazily
+selected `DataSource.fetch()`. It returns the open, single-pass `DownloadResult` to the
+caller, who owns its context and cleanup. Fetching neither requires nor touches a
+destination. Static request/capability failures and provider failures propagate without
+being converted to absence or persistence outcomes.

@@ -18,6 +18,7 @@ from d3tools.data import Dataset
 from .core.errors import ProviderError, RequestValidationError
 from .core.registry import DataSourceRegistry, data_source_registry
 from .core.request import DeliveryRepresentation, DownloadRequest
+from .core.result import DownloadResult
 from .core.source import DataSource
 from .utils import HTTPTransport
 from .utils.io import check_download, handle_missing
@@ -201,6 +202,52 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
             qualifiers=merged_qualifiers,
             options=merged_options,
         )
+
+    def fetch(
+        self,
+        time_range: ts.TimeRange | Sequence[dt.datetime],
+        space_bounds: sp.BoundingBox | list[float] | tuple[float] | Dataset | str | None = None,
+        *,
+        product=_UNSET,
+        variables=_UNSET,
+        representation=_UNSET,
+        qualifiers: Mapping | None = None,
+        options: Mapping | None = None,
+    ) -> DownloadResult:
+        """Fetch a streaming provider result without persistence.
+
+        Args:
+            time_range: d3tools time range or non-empty datetime sequence.
+            space_bounds: Optional call-specific bounds.
+            product: Optional call-specific product, including an explicit `None`.
+            variables: Optional call-specific variable sequence.
+            representation: Delivery representation object or construction mapping.
+            qualifiers: Identity qualifier overrides.
+            options: Operational option overrides.
+
+        Returns:
+            The selected source's new single-pass `DownloadResult`. The caller owns its
+            context and must close or consume it.
+
+        Raises:
+            TypeError: If called on a legacy downloader or arguments have invalid types.
+            RequestValidationError: If request or source capability validation fails.
+            UnsupportedRepresentationError: If the representation is unsupported.
+            ProviderError: If the provider fails while preparing the result.
+
+        Note:
+            This method does not require, inspect, or write a destination.
+        """
+        request = self.build_request(
+            time_range,
+            space_bounds,
+            product=product,
+            variables=variables,
+            representation=representation,
+            qualifiers=qualifiers,
+            options=options,
+        )
+        return self._resolve_data_source().fetch(request)
 
     @classmethod
     def _merge_request_mapping(
