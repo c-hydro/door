@@ -95,3 +95,12 @@ integration test now exercises that real parser and workflow section with the su
 mapping shape. It asserts final request fields, in-memory destination arguments, payload
 cleanup, workflow execution, and the facade's `None` compatibility return without
 provider access.
+
+## User documentation
+
+`docs/tools/downloading.md` now owns Python facade construction, standalone `fetch()`,
+d3tools persistence, override rules, result ownership, and the legacy compatibility
+boundary. `docs/workflow_orchestration/downloads.md` owns the unchanged JSON section
+shape and explains which fields belong to registry routing, immutable requests, and
+workflow persistence. Both pages state that Phase 2 proves a synthetic source only and
+does not claim a real provider migration.

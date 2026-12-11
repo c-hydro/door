@@ -45,7 +45,6 @@ The stable design boundary is exposed from `door.core`:
 from door.core import DownloadRequest
 
 request = DownloadRequest(
-    source="example",
     product="daily",
     time=time_range,
     bounds=bounds,
@@ -60,6 +59,11 @@ with adapter.fetch(request) as result:
 Concrete providers are loaded only when selected through the downloader factory or
 imported explicitly. If an optional dependency is missing, DOOR reports the extra that
 provides it instead of failing during `import door`.
+
+See [Python downloading](docs/tools/downloading.md) for facade construction, standalone
+streaming, and persistence. See
+[d3tools workflow downloads](docs/workflow_orchestration/downloads.md) for the existing
+JSON section shape.
 
 ## Status and compatibility
 
