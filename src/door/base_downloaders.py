@@ -15,8 +15,9 @@ from d3tools import spatial as sp
 from d3tools import timestepping as ts
 from d3tools.data import Dataset
 
-from .core.errors import ProviderError
+from .core.errors import ProviderError, RequestValidationError
 from .core.registry import DataSourceRegistry, data_source_registry
+from .core.request import DeliveryRepresentation, DownloadRequest
 from .core.source import DataSource
 from .utils import HTTPTransport
 from .utils.io import check_download, handle_missing
@@ -29,6 +30,9 @@ class MetaDOORDownloader(ABCMeta):
             cls.subclasses = {}
         elif 'source' in attrs:
             cls.subclasses[attrs['source']] = cls
+
+
+_UNSET = object()
 
 class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
     """Public facade and compatibility base for DOOR data retrieval.
@@ -115,6 +119,105 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
         if self._data_source is None:
             self._data_source = self._data_source_registry.create(self._contract_source)
         return self._data_source
+
+    def build_request(
+        self,
+        time_range: ts.TimeRange | Sequence[dt.datetime],
+        space_bounds: sp.BoundingBox | list[float] | tuple[float] | Dataset | str | None = None,
+        *,
+        product=_UNSET,
+        variables=_UNSET,
+        representation=_UNSET,
+        qualifiers: Mapping | None = None,
+        options: Mapping | None = None,
+    ) -> DownloadRequest:
+        """Build an immutable request from facade defaults and call overrides.
+
+        Scalar selectors replace retained defaults. Qualifier and operational option
+        mappings merge by key, with call values taking precedence. Bounds supplied for
+        one call do not replace retained facade bounds.
+
+        Args:
+            time_range: d3tools time range or non-empty datetime sequence.
+            space_bounds: Optional call-specific bounds. `None` uses retained bounds.
+            product: Optional call-specific product, including an explicit `None`.
+            variables: Optional call-specific variable sequence.
+            representation: Delivery representation object or construction mapping.
+            qualifiers: Identity qualifier overrides merged with retained defaults.
+            options: Operational option overrides merged with retained defaults.
+
+        Returns:
+            A new immutable provider-bound request.
+
+        Raises:
+            TypeError: If called on a legacy downloader or mappings use invalid types.
+            ValueError: If a datetime sequence or bounds value is invalid.
+            RequestValidationError: If required request fields are absent or invalid.
+        """
+        if self._contract_source is None:
+            raise TypeError("build_request() is available only on the composed facade")
+        normalized_time = self._normalize_time_range(time_range)
+        bounds = (
+            getattr(self, "bounds", None)
+            if space_bounds is None
+            else self._coerce_bounds(space_bounds)
+        )
+        selected_product = (
+            self._request_defaults["product"] if product is _UNSET else product
+        )
+        selected_variables = (
+            self._request_defaults["variables"] if variables is _UNSET else variables
+        )
+        if selected_variables is None:
+            raise RequestValidationError("'variables' must be configured")
+        selected_representation = (
+            self._request_defaults["representation"]
+            if representation is _UNSET
+            else representation
+        )
+        if selected_representation is None:
+            selected_representation = DeliveryRepresentation()
+        elif isinstance(selected_representation, Mapping):
+            selected_representation = DeliveryRepresentation(
+                **dict(selected_representation)
+            )
+
+        merged_qualifiers = self._merge_request_mapping(
+            "qualifiers",
+            self._request_defaults["qualifiers"],
+            qualifiers,
+        )
+        merged_options = self._merge_request_mapping(
+            "options",
+            self._request_defaults["options"],
+            options,
+        )
+        return DownloadRequest(
+            product=selected_product,
+            variables=self._copy_option_value(selected_variables),
+            time=normalized_time,
+            bounds=bounds,
+            representation=selected_representation,
+            qualifiers=merged_qualifiers,
+            options=merged_options,
+        )
+
+    @classmethod
+    def _merge_request_mapping(
+        cls,
+        name: str,
+        defaults: Mapping,
+        overrides: Mapping | None,
+    ) -> dict:
+        """Copy and merge one retained request mapping."""
+        if overrides is not None and not isinstance(overrides, Mapping):
+            raise TypeError(f"'{name}' must be a mapping or None")
+        merged = cls._copy_option_value(defaults)
+        if overrides is not None:
+            merged.update(
+                {key: cls._copy_option_value(value) for key, value in overrides.items()}
+            )
+        return merged
 
     ## CLASS METHODS FOR FACTORY
     @classmethod
@@ -235,20 +338,27 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
         """
         if bounds is None:
             return
-        elif isinstance(bounds, sp.BoundingBox):
-            _bounds = bounds
+        self.bounds = self._coerce_bounds(bounds)
+
+    @staticmethod
+    def _coerce_bounds(
+        bounds: sp.BoundingBox | list[float] | tuple[float] | Dataset | str,
+    ) -> sp.BoundingBox:
+        """Return a bounding box for one supported configuration value."""
+        if isinstance(bounds, sp.BoundingBox):
+            return bounds
         elif isinstance(bounds, (list, tuple)):
             if len(bounds) != 4:
                 raise ValueError("'bounds' must contain exactly four coordinates")
             try:
-                _bounds = sp.BoundingBox(*bounds)
+                return sp.BoundingBox(*bounds)
             except (TypeError, ValueError) as error:
                 raise ValueError("Invalid bounding-box coordinates") from error
         elif isinstance(bounds, str):
-            _bounds = sp.BoundingBox.from_file(bounds)
+            return sp.BoundingBox.from_file(bounds)
         elif isinstance(bounds, Dataset):
             try:
-                _bounds = sp.BoundingBox.from_dataset(bounds)
+                return sp.BoundingBox.from_dataset(bounds)
             except Exception as error:
                 raise ValueError("Could not derive bounds from the dataset") from error
         else:
@@ -256,8 +366,6 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
                 "'bounds' must be a BoundingBox, four-value sequence, raster path, "
                 "d3tools Dataset, or None"
             )
-
-        self.bounds = _bounds
 
     def set_destination(
         self,

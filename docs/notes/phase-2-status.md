@@ -39,3 +39,16 @@ qualifier, operational-option, bounds, and destination defaults. The selected
 `DOORDownloader.from_options()` checks the new registry first. Registered
 new-contract sources produce the concrete facade; all other source keys continue
 through the legacy subclass factory and their existing `_get_data_ts()` lifecycle.
+
+## Deterministic request construction
+
+`DOORDownloader.build_request()` creates a fresh immutable `DownloadRequest` for each
+new-contract operation. Product, variables, representation, and bounds supplied for a
+call replace their retained defaults. Qualifiers and operational options merge by key,
+with call values taking precedence. Nested caller containers are copied and frozen by
+the request model, and call-specific bounds never replace facade defaults.
+
+Variables must be configured explicitly at the facade or call level. Representation
+mappings are accepted as a convenience and normalised to `DeliveryRepresentation`.
+Invalid and failed builds leave retained defaults unchanged; legacy downloader
+subclasses cannot use this provider-bound request path.
