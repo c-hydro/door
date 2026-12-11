@@ -104,3 +104,31 @@ boundary. `docs/workflow_orchestration/downloads.md` owns the unchanged JSON sec
 shape and explains which fields belong to registry routing, immutable requests, and
 workflow persistence. Both pages state that Phase 2 proves a synthetic source only and
 does not claim a real provider migration.
+
+## Completion and validation
+
+Phase 2 now covers all planned integration slices:
+
+1. `DownloadRequest` is source-bound and contains no source selector.
+2. The public facade coexists with the unchanged legacy subclass lifecycle.
+3. New-contract source keys and aliases resolve through a separate lazy registry.
+4. Request construction is deterministic, immutable, and tested across overrides and
+   failures.
+5. `fetch()` returns the selected provider's caller-owned streaming result.
+6. `get_data()` persists that same result through the shared d3tools function.
+7. Live provider availability and complete destination-case calculation are explicit.
+8. The supported d3tools JSON path is proven end to end with a synthetic source.
+9. Standalone Python and workflow entry points are documented without claiming a real
+   provider migration.
+
+Final validation on 2026-12-11:
+
+- full DOOR suite: 531 passed;
+- DOOR CI-scoped Ruff check: passed;
+- affected d3tools parser/workflow suites: 115 passed;
+- full d3tools suite: 1,373 passed;
+- repository whitespace checks: passed.
+
+DOOR does not yet have a Markdown documentation validator. No production documentation
+build was run. The next implementation step is Phase 3 migration of one simple
+monitoring source with provider mocks and decode fixtures.
