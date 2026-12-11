@@ -9,6 +9,7 @@ from .capabilities import (
     SupportStatus,
     TimeModel,
 )
+from .completeness import destination_cases
 from .errors import (
     AuthenticationError,
     AuthorizationError,
@@ -43,8 +44,8 @@ from .persistence import (
     default_dataset_mapping,
     save_to_d3dataset,
 )
-from .request import DeliveryRepresentation, DownloadRequest
 from .registry import DataSourceRegistry, data_source_registry
+from .request import DeliveryRepresentation, DownloadRequest
 from .result import (
     AbsenceEvent,
     AbsenceReason,
@@ -103,6 +104,7 @@ __all__ = [
     "UnsupportedRepresentationError",
     "WarningEvent",
     "default_dataset_mapping",
+    "destination_cases",
     "save_to_d3dataset",
     "data_source_registry",
 ]

@@ -15,6 +15,7 @@ from d3tools import spatial as sp
 from d3tools import timestepping as ts
 from d3tools.data import Dataset
 
+from .core.completeness import destination_cases
 from .core.errors import ProviderError, RequestValidationError
 from .core.persistence import DatasetItemMapper, save_to_d3dataset
 from .core.registry import DataSourceRegistry, data_source_registry
@@ -869,6 +870,21 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
             combination has no data.
         """
         
+        if self._contract_source is not None:
+            source = self._resolve_data_source()
+            last_ts_input = source.get_last_published_ts()
+            availability_range = ts.TimeRange(last_ts_input.start, last_ts_input.end)
+            request = self.build_request(availability_range)
+            if not hasattr(self, "destination"):
+                raise ValueError("No destination specified")
+            outputs = [
+                self.destination.get_last_ts(**case)
+                for case in destination_cases(request, self.destination)
+            ]
+            if any(output is None for output in outputs):
+                return last_ts_input, None
+            return last_ts_input, min(outputs)
+
         last_ts_output = None
 
         if hasattr(self, 'variables'):

@@ -72,3 +72,16 @@ The shared persistence function owns result, item, payload, and staging cleanup.
 An optional facade mapper controls destination arguments. A call-specific destination
 is resolved without replacing the retained destination. Existing source subclasses
 still enter the original timestep loop and write lifecycle.
+
+## Facade completeness
+
+New-contract `DataSource` adapters expose live availability through
+`get_last_published_ts()`. The default hook raises `NotImplementedError`; provider
+lookup failures propagate and are never reported as missing output.
+
+The reusable `destination_cases()` helper expands the retained request identity across
+every variable, reduction, destination tile, required publication state, and qualifier,
+including product and delivery representation tags used by destination keys. The facade
+queries every case independently. Its destination result is the earliest last output,
+or `None` if any required case is absent. Legacy completeness behavior remains on the
+compatibility branch.

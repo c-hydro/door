@@ -4,6 +4,7 @@ from abc import ABC, abstractmethod
 from typing import ClassVar
 
 from d3tools.data import Dataset
+from d3tools.timestepping import TimeRange, TimeStep
 
 from .capabilities import SourceCapabilities
 from .errors import ConfigurationError
@@ -101,6 +102,24 @@ class DataSource(ABC):
         result = self.fetch(request)
         save_to_d3dataset(result, destination, mapper)
         return None
+
+    def get_last_published_ts(self) -> TimeStep | TimeRange:
+        """Discover the most recent output currently available from the provider.
+
+        Returns:
+            The provider's most recent published timestep or range.
+
+        Raises:
+            NotImplementedError: If the adapter does not implement live availability
+                discovery.
+            ProviderError: If provider discovery fails.
+
+        Note:
+            This is a live discovery operation, not static capability metadata.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not implement availability discovery"
+        )
 
     @abstractmethod
     def _fetch(self, request: DownloadRequest) -> DownloadResult:
