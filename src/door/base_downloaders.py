@@ -16,6 +16,7 @@ from d3tools import timestepping as ts
 from d3tools.data import Dataset
 
 from .core.errors import ProviderError, RequestValidationError
+from .core.persistence import DatasetItemMapper, save_to_d3dataset
 from .core.registry import DataSourceRegistry, data_source_registry
 from .core.request import DeliveryRepresentation, DownloadRequest
 from .core.result import DownloadResult
@@ -63,6 +64,7 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
         representation=None,
         qualifiers: Mapping | None = None,
         options: Mapping | None = None,
+        mapper: DatasetItemMapper | None = None,
     ) -> None:
         """Create a facade or initialise a legacy downloader base.
 
@@ -79,6 +81,7 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
                 default.
             qualifiers: Optional identity qualifier defaults.
             options: Optional operational option defaults.
+            mapper: Optional item-to-destination mapping used by `get_data()`.
 
         Raises:
             TypeError: If the registry, mappings, or destination configuration is
@@ -94,6 +97,7 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
         self._data_source_registry = source_registry or self._new_contract_registry
         self._contract_source = None
         self._request_defaults = {}
+        self._dataset_mapper = mapper
         if source is None:
             return
         if not isinstance(self._data_source_registry, DataSourceRegistry):
@@ -433,21 +437,26 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
         """
         if destination is None:
             return
-        elif isinstance(destination, Dataset):
-            _destination = destination
+        self.destination = self._coerce_destination(destination)
+
+    @staticmethod
+    def _coerce_destination(
+        destination: Dataset | Mapping | str,
+    ) -> Dataset:
+        """Return a d3tools dataset for one supported destination value."""
+        if isinstance(destination, Dataset):
+            return destination
         elif isinstance(destination, str):
             path = os.path.dirname(destination)
             filename = os.path.basename(destination)
-            _destination = Dataset.from_options({'path': path, 'filename': filename})
+            return Dataset.from_options({'path': path, 'filename': filename})
         elif isinstance(destination, Mapping):
-            _destination = Dataset.from_options(dict(destination))
+            return Dataset.from_options(dict(destination))
         else:
             raise TypeError(
                 "'destination' must be a d3tools Dataset, configuration mapping, "
                 "path string, or None"
             )
-
-        self.destination = _destination
 
     def get_data(self,
                  time_range: ts.TimeRange|Sequence[dt.datetime],
@@ -473,9 +482,30 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
                 configuration is unavailable.
 
         Note:
-            A valid range that produces no source timesteps is logged and skipped without
-            writing output.
+            New-contract facades call `fetch()` and persist its result through
+            `save_to_d3dataset()`. Legacy subclasses retain their timestep loop. A valid
+            legacy range that produces no source timesteps is logged and skipped.
         """
+        if self._contract_source is not None:
+            resolved_destination = (
+                getattr(self, "destination", None)
+                if destination is None
+                else self._coerce_destination(destination)
+            )
+            if resolved_destination is None:
+                raise ValueError("No destination specified")
+            result = self.fetch(
+                time_range,
+                space_bounds,
+                options=options,
+            )
+            save_to_d3dataset(
+                result,
+                resolved_destination,
+                self._dataset_mapper,
+            )
+            return None
+
         # get options and check them against the default options
         time_range = self._check_get_data_args(time_range, space_bounds, destination, options)
 

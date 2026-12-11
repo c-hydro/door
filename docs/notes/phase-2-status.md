@@ -60,3 +60,15 @@ selected `DataSource.fetch()`. It returns the open, single-pass `DownloadResult`
 caller, who owns its context and cleanup. Fetching neither requires nor touches a
 destination. Static request/capability failures and provider failures propagate without
 being converted to absence or persistence outcomes.
+
+## Shared persistence path
+
+For new-contract sources, `DOORDownloader.get_data()` calls the same public `fetch()`
+path and passes its result to `save_to_d3dataset()`. It retains the legacy `None` return
+convention. Absence-only results perform no writes, provider failures remain typed
+provider failures, and persistence failures retain their partial `PersistenceReport`.
+The shared persistence function owns result, item, payload, and staging cleanup.
+
+An optional facade mapper controls destination arguments. A call-specific destination
+is resolved without replacing the retained destination. Existing source subclasses
+still enter the original timestep loop and write lifecycle.
