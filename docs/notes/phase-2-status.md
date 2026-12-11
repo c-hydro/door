@@ -85,3 +85,13 @@ including product and delivery representation tags used by destination keys. The
 queries every case independently. Its destination result is the earliest last output,
 or `None` if any required case is absent. Legacy completeness behavior remains on the
 compatibility branch.
+
+## d3tools JSON workflow proof
+
+d3tools 3 already delegates the complete door section mapping to
+`DOORDownloader.from_options()` and executes the constructed object through
+`get_data(time_range)`, so no d3tools production change was required. A synthetic
+integration test now exercises that real parser and workflow section with the supported
+mapping shape. It asserts final request fields, in-memory destination arguments, payload
+cleanup, workflow execution, and the facade's `None` compatibility return without
+provider access.
