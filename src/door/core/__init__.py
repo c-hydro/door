@@ -44,6 +44,7 @@ from .persistence import (
     save_to_d3dataset,
 )
 from .request import DeliveryRepresentation, DownloadRequest
+from .registry import DataSourceRegistry, data_source_registry
 from .result import (
     AbsenceEvent,
     AbsenceReason,
@@ -65,6 +66,7 @@ __all__ = [
     "DataContentError",
     "DataValidationError",
     "DataSource",
+    "DataSourceRegistry",
     "DatasetItemMapper",
     "DecodeError",
     "DataIdentity",
@@ -102,4 +104,5 @@ __all__ = [
     "WarningEvent",
     "default_dataset_mapping",
     "save_to_d3dataset",
+    "data_source_registry",
 ]

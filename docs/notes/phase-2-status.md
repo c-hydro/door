@@ -16,3 +16,15 @@ Removing the field also removes source matching from
 `SourceCapabilities.validate_request()`: a request reaching that method is already
 bound to the selected source. Product, variable, qualifier, representation, temporal,
 and spatial validation remain provider-independent and unchanged.
+
+## Provider-independent source registry
+
+The new-contract path uses a separate `DataSourceRegistry`. It maps canonical keys and
+aliases to lazy loaders, validates collisions, and constructs only the selected
+`DataSource`. Registration does not invoke its loader; source capability metadata is
+validated when the selected loader is resolved. Neither registration nor lookup
+constructs an adapter, authenticates, or contacts a provider.
+
+The existing lazy legacy registry remains unchanged. It continues resolving the 20
+source-specific `DOORDownloader` subclasses and package compatibility exports while the
+facade and providers migrate incrementally.
