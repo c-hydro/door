@@ -1,9 +1,15 @@
 """Public interfaces for DOOR data retrieval."""
 
-from .base_downloaders import DOORDownloader, Downloader
+from .base_downloaders import DOORDownloader, Downloader, LegacyDownloader
 from .data_sources.registry import SOURCE_CLASS_NAMES, available_sources, load_export
 
-__all__ = ["DOORDownloader", "Downloader", "available_sources", *SOURCE_CLASS_NAMES]
+__all__ = [
+    "DOORDownloader",
+    "Downloader",
+    "LegacyDownloader",
+    "available_sources",
+    *SOURCE_CLASS_NAMES,
+]
 
 
 def __getattr__(name: str):

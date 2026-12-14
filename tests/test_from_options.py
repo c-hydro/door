@@ -1,13 +1,13 @@
-"""Tests for DOORDownloader.from_options factory behavior."""
+"""Tests for LegacyDownloader factory and option behavior."""
 
 from copy import deepcopy
 
 import pytest
 
-from door.base_downloaders import DOORDownloader
+from door.base_downloaders import LegacyDownloader
 
 
-class _TestDownloader(DOORDownloader):
+class _TestDownloader(LegacyDownloader):
     source = "__test_source__"
     default_options = {}
 
@@ -20,7 +20,7 @@ class _TestDownloader(DOORDownloader):
         return []
 
 
-class _OptionsDownloader(DOORDownloader):
+class _OptionsDownloader(LegacyDownloader):
     source = "__options_test_source__"
     default_options = {
         "nested": {"values": []},
@@ -55,22 +55,22 @@ class TestDoorDownloaderFromOptions:
         calls = {}
 
         monkeypatch.setattr(
-            DOORDownloader,
+            LegacyDownloader,
             "set_bounds",
             lambda self, bounds: calls.setdefault("bounds", bounds),
         )
         monkeypatch.setattr(
-            DOORDownloader,
+            LegacyDownloader,
             "set_destination",
             lambda self, destination: calls.setdefault("destination", destination),
         )
         monkeypatch.setattr(
-            DOORDownloader,
+            LegacyDownloader,
             "set_options",
             lambda self, options: calls.setdefault("options", options),
         )
 
-        downloader = DOORDownloader.from_options(source_cfg)
+        downloader = LegacyDownloader.from_options(source_cfg)
 
         assert isinstance(downloader, _TestDownloader)
         assert downloader.required_arg == "A"
@@ -84,22 +84,22 @@ class TestDoorDownloaderFromOptions:
         calls = {}
 
         monkeypatch.setattr(
-            DOORDownloader,
+            LegacyDownloader,
             "set_bounds",
             lambda self, bounds: calls.setdefault("bounds", bounds),
         )
         monkeypatch.setattr(
-            DOORDownloader,
+            LegacyDownloader,
             "set_destination",
             lambda self, destination: calls.setdefault("destination", destination),
         )
         monkeypatch.setattr(
-            DOORDownloader,
+            LegacyDownloader,
             "set_options",
             lambda self, options: calls.setdefault("options", options),
         )
 
-        downloader = DOORDownloader.from_options(
+        downloader = LegacyDownloader.from_options(
             "__test_source__",
             required_arg="A",
             extra="from_kwargs",
@@ -116,15 +116,15 @@ class TestDoorDownloaderFromOptions:
     def test_from_options_allows_none_options(self, monkeypatch):
         calls = {}
 
-        monkeypatch.setattr(DOORDownloader, "set_bounds", lambda self, bounds: None)
-        monkeypatch.setattr(DOORDownloader, "set_destination", lambda self, destination: None)
+        monkeypatch.setattr(LegacyDownloader, "set_bounds", lambda self, bounds: None)
+        monkeypatch.setattr(LegacyDownloader, "set_destination", lambda self, destination: None)
         monkeypatch.setattr(
-            DOORDownloader,
+            LegacyDownloader,
             "set_options",
             lambda self, options: calls.setdefault("options", options),
         )
 
-        DOORDownloader.from_options(
+        LegacyDownloader.from_options(
             "__test_source__",
             required_arg="A",
             options=None,
@@ -134,19 +134,19 @@ class TestDoorDownloaderFromOptions:
 
     def test_from_options_rejects_invalid_source_type(self):
         with pytest.raises(TypeError, match="'source' must be a mapping, a string, or None"):
-            DOORDownloader.from_options(123, required_arg="A")
+            LegacyDownloader.from_options(123, required_arg="A")
 
     def test_from_options_requires_source_on_base_factory(self):
         with pytest.raises(ValueError, match="No data source specified in downloader options"):
-            DOORDownloader.from_options({}, required_arg="A")
+            LegacyDownloader.from_options({}, required_arg="A")
 
     def test_from_options_rejects_unknown_source(self):
         with pytest.raises(ValueError, match="Invalid data source: unknown-source"):
-            DOORDownloader.from_options("unknown-source", required_arg="A")
+            LegacyDownloader.from_options("unknown-source", required_arg="A")
 
     def test_from_options_rejects_non_mapping_options(self):
         with pytest.raises(TypeError, match="'options' must be a mapping"):
-            DOORDownloader.from_options(
+            LegacyDownloader.from_options(
                 "__test_source__",
                 required_arg="A",
                 options="invalid",
@@ -162,7 +162,7 @@ class TestDoorDownloaderFromOptions:
         }
         original_cfg = deepcopy(source_cfg)
 
-        downloader = DOORDownloader.from_options(source_cfg)
+        downloader = LegacyDownloader.from_options(source_cfg)
         downloader.nested["values"].append("runtime")
         downloader.labels.append("runtime")
 

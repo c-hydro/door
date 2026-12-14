@@ -39,6 +39,8 @@ open only while the persistence function consumes the single-pass result.
 
 `MY-SOURCE` is illustrative: Phase 2 proves the workflow boundary with a synthetic
 source, but no real provider is documented as migrated before Phase 3 tests establish
-that status. Existing provider sections continue using their legacy subclass lifecycle.
+that status. Existing provider sections are routed by `DOORDownloader.from_options()`
+to source-specific `LegacyDownloader` instances and continue using their legacy
+subclass lifecycle.
 See [Download data from Python](../tools/downloading.md) for the facade merge rules and
 standalone result lifecycle.

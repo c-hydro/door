@@ -7,7 +7,7 @@ from importlib import import_module
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from door.base_downloaders import DOORDownloader
+    from door.base_downloaders import LegacyDownloader
 
 
 @dataclass(frozen=True)
@@ -110,7 +110,7 @@ def canonical_source(source: str) -> str:
         raise ValueError(f"Invalid data source: {source}") from error
 
 
-def load_source(source: str) -> type[DOORDownloader]:
+def load_source(source: str) -> type[LegacyDownloader]:
     """Import and return a built-in downloader class on demand.
 
     Args:
@@ -137,7 +137,7 @@ def load_source(source: str) -> type[DOORDownloader]:
     return getattr(module, spec.class_name)
 
 
-def load_export(name: str) -> type[DOORDownloader]:
+def load_export(name: str) -> type[LegacyDownloader]:
     """Resolve a compatibility class export without importing other sources."""
     try:
         source = _EXPORT_SOURCES[name]

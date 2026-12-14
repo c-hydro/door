@@ -67,9 +67,10 @@ JSON section shape.
 
 ## Status and compatibility
 
-The legacy `DOORDownloader` API and provider class imports remain available as
-compatibility interfaces while sources are migrated. New integrations should use the
-request/result contract in `door.core`. Forecast support remains experimental until the
-dual-time provider and persistence contracts are completed.
+`DOORDownloader` is the composition facade for the request/result contract in
+`door.core`. Existing provider class imports remain available through the separate
+`LegacyDownloader` compatibility lifecycle while sources are migrated. Forecast support
+remains experimental until the dual-time provider and persistence contracts are
+completed.
 
 DOOR requires Python 3.12 or newer and D3tools 3.x. It is licensed under the EUPL 1.2.

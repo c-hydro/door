@@ -123,7 +123,7 @@ Phase 2 now covers all planned integration slices:
 
 Final validation on 2026-12-11:
 
-- full DOOR suite: 531 passed;
+- full DOOR suite: 532 passed;
 - DOOR CI-scoped Ruff check: passed;
 - affected d3tools parser/workflow suites: 115 passed;
 - full d3tools suite: 1,373 passed;
@@ -132,3 +132,18 @@ Final validation on 2026-12-11:
 DOOR does not yet have a Markdown documentation validator. No production documentation
 build was run. The next implementation step is Phase 3 migration of one simple
 monitoring source with provider mocks and decode fixtures.
+
+## Legacy lifecycle isolation
+
+The final Phase 2 isolation slice separates the two downloader families. The concrete
+`DOORDownloader` now contains only registry selection, immutable request construction,
+`fetch()`, shared persistence, and facade completeness. `LegacyDownloader` owns the
+source-subclass registry, `_get_data_ts()` timestep loop, direct writes, legacy options,
+and legacy completeness.
+
+The classes are unrelated: neither inherits from the other, and their provider
+protocols do not leak across the boundary. `DOORDownloader.from_options()` is the only
+compatibility router. It returns the new facade for a registered `DataSource`, or
+delegates an unmigrated source to `LegacyDownloader.from_options()`. This keeps the
+existing d3tools JSON entry point stable while making a Phase 3 migration an explicit
+move from the legacy class family into the `DataSource` registry.

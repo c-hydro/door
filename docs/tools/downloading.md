@@ -92,8 +92,13 @@ returned item identity.
 
 ## Legacy compatibility
 
-Providers not yet migrated continue to resolve to their existing
-`DOORDownloader` subclasses. Their `_get_data_ts()` retrieval and write loop is unchanged
-and they do not expose the new facade `fetch()` contract. A provider becomes supported
-on the composed path only after its Phase 3 migration and provider-level tests; a legacy
-registry entry alone is not a support claim.
+Providers not yet migrated resolve to source-specific `LegacyDownloader` subclasses.
+Their `_get_data_ts()` retrieval and write loop is unchanged and they do not expose the
+new facade `fetch()` contract. `LegacyDownloader` and `DOORDownloader` are unrelated
+classes; neither inherits the other's protocol.
+
+`DOORDownloader.from_options()` is the deliberate compatibility router. It returns a
+new facade for a registered `DataSource` and a `LegacyDownloader` instance otherwise.
+Direct `DOORDownloader(...)` construction never returns or constructs a legacy object.
+A provider becomes supported on the composed path only after its Phase 3 migration and
+provider-level tests; a legacy registry entry alone is not a support claim.

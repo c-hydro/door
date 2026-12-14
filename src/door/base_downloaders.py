@@ -26,7 +26,7 @@ from .utils import HTTPTransport
 from .utils.io import check_download, handle_missing
 
 
-class MetaDOORDownloader(ABCMeta):
+class MetaLegacyDownloader(ABCMeta):
     def __init__(cls, name, bases, attrs):
         super().__init__(name, bases, attrs)
         if not hasattr(cls, 'subclasses'):
@@ -37,13 +37,13 @@ class MetaDOORDownloader(ABCMeta):
 
 _UNSET = object()
 
-class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
-    """Public facade and compatibility base for DOOR data retrieval.
 
-    When constructed with a source registered in `DataSourceRegistry`, the instance
-    retains request defaults and resolves a provider-independent `DataSource` lazily.
-    Legacy subclasses may continue calling the no-argument constructor and using the
-    existing `_get_data_ts()` lifecycle during migration.
+class LegacyDownloader(ABC, metaclass=MetaLegacyDownloader):
+    """Compatibility base for provider subclasses not yet migrated to `DataSource`.
+
+    Legacy downloaders retain the timestep-oriented `_get_data_ts()` retrieval and
+    direct destination-write lifecycle. New providers must implement `DataSource` and
+    be selected through `DOORDownloader` instead of inheriting this class.
     """
 
     name = "DOOR_Downloader"
@@ -51,229 +51,18 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
 
     single_temp_folder = False
     separate_vars = False
-    _new_contract_registry = data_source_registry
-
-    def __init__(
-        self,
-        *,
-        source: str | None = None,
-        source_registry: DataSourceRegistry | None = None,
-        product: str | None = None,
-        variables: Sequence[str] | None = None,
-        bounds: sp.BoundingBox | list[float] | tuple[float] | Dataset | str | None = None,
-        destination: Dataset | Mapping | str | None = None,
-        representation=None,
-        qualifiers: Mapping | None = None,
-        options: Mapping | None = None,
-        mapper: DatasetItemMapper | None = None,
-    ) -> None:
-        """Create a facade or initialise a legacy downloader base.
-
-        Args:
-            source: New-contract source key or alias. `None` selects the legacy base
-                lifecycle used by existing subclasses.
-            source_registry: Registry used to resolve `source`. Defaults to the shared
-                provider-independent registry.
-            product: Optional source product retained as a request default.
-            variables: Optional variables retained as request defaults.
-            bounds: Optional spatial bounds retained as a request default.
-            destination: Optional d3tools destination used by later persistence calls.
-            representation: Optional delivery representation retained as a request
-                default.
-            qualifiers: Optional identity qualifier defaults.
-            options: Optional operational option defaults.
-            mapper: Optional item-to-destination mapping used by `get_data()`.
-
-        Raises:
-            TypeError: If the registry, mappings, or destination configuration is
-                invalid.
-            ValueError: If `source` is not registered or bounds are invalid.
-
-        Note:
-            Construction does not create the selected `DataSource`. Caller-owned
-            default containers are copied before they are retained.
-        """
+    def __init__(self) -> None:
+        """Initialise logging without contacting the provider."""
         self.log = logging.getLogger("door." + self.name)
-        self._data_source = None
-        self._data_source_registry = source_registry or self._new_contract_registry
-        self._contract_source = None
-        self._request_defaults = {}
-        self._dataset_mapper = mapper
-        if source is None:
-            return
-        if not isinstance(self._data_source_registry, DataSourceRegistry):
-            raise TypeError("'source_registry' must be a DataSourceRegistry or None")
-        self._contract_source = self._data_source_registry.canonical_source(source)
-        if qualifiers is not None and not isinstance(qualifiers, Mapping):
-            raise TypeError("'qualifiers' must be a mapping or None")
-        if options is not None and not isinstance(options, Mapping):
-            raise TypeError("'options' must be a mapping or None")
-        self._request_defaults = {
-            "product": product,
-            "variables": self._copy_option_value(variables),
-            "representation": self._copy_option_value(representation),
-            "qualifiers": self._copy_option_value(qualifiers or {}),
-            "options": self._copy_option_value(options or {}),
-        }
-        self.set_bounds(bounds)
-        self.set_destination(destination)
-
-    def _resolve_data_source(self) -> DataSource:
-        """Return the selected adapter, constructing it on first use."""
-        if self._contract_source is None:
-            raise TypeError("legacy downloaders do not have a composed DataSource")
-        if self._data_source is None:
-            self._data_source = self._data_source_registry.create(self._contract_source)
-        return self._data_source
-
-    def build_request(
-        self,
-        time_range: ts.TimeRange | Sequence[dt.datetime],
-        space_bounds: sp.BoundingBox | list[float] | tuple[float] | Dataset | str | None = None,
-        *,
-        product=_UNSET,
-        variables=_UNSET,
-        representation=_UNSET,
-        qualifiers: Mapping | None = None,
-        options: Mapping | None = None,
-    ) -> DownloadRequest:
-        """Build an immutable request from facade defaults and call overrides.
-
-        Scalar selectors replace retained defaults. Qualifier and operational option
-        mappings merge by key, with call values taking precedence. Bounds supplied for
-        one call do not replace retained facade bounds.
-
-        Args:
-            time_range: d3tools time range or non-empty datetime sequence.
-            space_bounds: Optional call-specific bounds. `None` uses retained bounds.
-            product: Optional call-specific product, including an explicit `None`.
-            variables: Optional call-specific variable sequence.
-            representation: Delivery representation object or construction mapping.
-            qualifiers: Identity qualifier overrides merged with retained defaults.
-            options: Operational option overrides merged with retained defaults.
-
-        Returns:
-            A new immutable provider-bound request.
-
-        Raises:
-            TypeError: If called on a legacy downloader or mappings use invalid types.
-            ValueError: If a datetime sequence or bounds value is invalid.
-            RequestValidationError: If required request fields are absent or invalid.
-        """
-        if self._contract_source is None:
-            raise TypeError("build_request() is available only on the composed facade")
-        normalized_time = self._normalize_time_range(time_range)
-        bounds = (
-            getattr(self, "bounds", None)
-            if space_bounds is None
-            else self._coerce_bounds(space_bounds)
-        )
-        selected_product = (
-            self._request_defaults["product"] if product is _UNSET else product
-        )
-        selected_variables = (
-            self._request_defaults["variables"] if variables is _UNSET else variables
-        )
-        if selected_variables is None:
-            raise RequestValidationError("'variables' must be configured")
-        selected_representation = (
-            self._request_defaults["representation"]
-            if representation is _UNSET
-            else representation
-        )
-        if selected_representation is None:
-            selected_representation = DeliveryRepresentation()
-        elif isinstance(selected_representation, Mapping):
-            selected_representation = DeliveryRepresentation(
-                **dict(selected_representation)
-            )
-
-        merged_qualifiers = self._merge_request_mapping(
-            "qualifiers",
-            self._request_defaults["qualifiers"],
-            qualifiers,
-        )
-        merged_options = self._merge_request_mapping(
-            "options",
-            self._request_defaults["options"],
-            options,
-        )
-        return DownloadRequest(
-            product=selected_product,
-            variables=self._copy_option_value(selected_variables),
-            time=normalized_time,
-            bounds=bounds,
-            representation=selected_representation,
-            qualifiers=merged_qualifiers,
-            options=merged_options,
-        )
-
-    def fetch(
-        self,
-        time_range: ts.TimeRange | Sequence[dt.datetime],
-        space_bounds: sp.BoundingBox | list[float] | tuple[float] | Dataset | str | None = None,
-        *,
-        product=_UNSET,
-        variables=_UNSET,
-        representation=_UNSET,
-        qualifiers: Mapping | None = None,
-        options: Mapping | None = None,
-    ) -> DownloadResult:
-        """Fetch a streaming provider result without persistence.
-
-        Args:
-            time_range: d3tools time range or non-empty datetime sequence.
-            space_bounds: Optional call-specific bounds.
-            product: Optional call-specific product, including an explicit `None`.
-            variables: Optional call-specific variable sequence.
-            representation: Delivery representation object or construction mapping.
-            qualifiers: Identity qualifier overrides.
-            options: Operational option overrides.
-
-        Returns:
-            The selected source's new single-pass `DownloadResult`. The caller owns its
-            context and must close or consume it.
-
-        Raises:
-            TypeError: If called on a legacy downloader or arguments have invalid types.
-            RequestValidationError: If request or source capability validation fails.
-            UnsupportedRepresentationError: If the representation is unsupported.
-            ProviderError: If the provider fails while preparing the result.
-
-        Note:
-            This method does not require, inspect, or write a destination.
-        """
-        request = self.build_request(
-            time_range,
-            space_bounds,
-            product=product,
-            variables=variables,
-            representation=representation,
-            qualifiers=qualifiers,
-            options=options,
-        )
-        return self._resolve_data_source().fetch(request)
-
-    @classmethod
-    def _merge_request_mapping(
-        cls,
-        name: str,
-        defaults: Mapping,
-        overrides: Mapping | None,
-    ) -> dict:
-        """Copy and merge one retained request mapping."""
-        if overrides is not None and not isinstance(overrides, Mapping):
-            raise TypeError(f"'{name}' must be a mapping or None")
-        merged = cls._copy_option_value(defaults)
-        if overrides is not None:
-            merged.update(
-                {key: cls._copy_option_value(value) for key, value in overrides.items()}
-            )
-        return merged
 
     ## CLASS METHODS FOR FACTORY
     @classmethod
-    def from_options(cls, source: Mapping|str|None, *args, **kwargs) -> 'DOORDownloader':
+    def from_options(
+        cls,
+        source: Mapping | str | None,
+        *args,
+        **kwargs,
+    ) -> LegacyDownloader:
         """Build a downloader from a source name or configuration mapping.
 
         Args:
@@ -284,7 +73,7 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
                 to the selected downloader.
 
         Returns:
-            Configured downloader for the resolved source.
+            Configured legacy downloader for the resolved source.
 
         Raises:
             TypeError: If `source` or the nested `options` value has an invalid type.
@@ -317,21 +106,7 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
         if not isinstance(bdo['options'], Mapping):
             raise TypeError("'options' must be a mapping")
 
-        if cls is DOORDownloader:
-            try:
-                cls._new_contract_registry.canonical_source(source)
-            except ValueError:
-                pass
-            else:
-                return cls(
-                    source=source,
-                    bounds=bdo['bounds'],
-                    destination=bdo['destination'],
-                    options=bdo['options'],
-                    **init_options,
-                )
-
-        Subclass: 'DOORDownloader' = cls.get_subclass(source)
+        Subclass: 'LegacyDownloader' = cls.get_subclass(source)
 
         downloader = Subclass(*args, **init_options)
         downloader.set_bounds(bdo['bounds'])
@@ -343,7 +118,7 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
     @classmethod
     def get_subclass(cls, source: str):
         source = cls.get_source(source)
-        Subclass: 'DOORDownloader' | None = cls.subclasses.get(source)
+        Subclass: 'LegacyDownloader' | None = cls.subclasses.get(source)
         if Subclass is None and isinstance(source, str):
             Subclass = next(
                 (
@@ -483,30 +258,8 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
                 configuration is unavailable.
 
         Note:
-            New-contract facades call `fetch()` and persist its result through
-            `save_to_d3dataset()`. Legacy subclasses retain their timestep loop. A valid
-            legacy range that produces no source timesteps is logged and skipped.
+            A valid range that produces no source timesteps is logged and skipped.
         """
-        if self._contract_source is not None:
-            resolved_destination = (
-                getattr(self, "destination", None)
-                if destination is None
-                else self._coerce_destination(destination)
-            )
-            if resolved_destination is None:
-                raise ValueError("No destination specified")
-            result = self.fetch(
-                time_range,
-                space_bounds,
-                options=options,
-            )
-            save_to_d3dataset(
-                result,
-                resolved_destination,
-                self._dataset_mapper,
-            )
-            return None
-
         # get options and check them against the default options
         time_range = self._check_get_data_args(time_range, space_bounds, destination, options)
 
@@ -693,15 +446,15 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
             return value
         if isinstance(value, dict):
             return {
-                key: DOORDownloader._copy_option_value(item)
+                key: LegacyDownloader._copy_option_value(item)
                 for key, item in value.items()
             }
         if isinstance(value, list):
-            return [DOORDownloader._copy_option_value(item) for item in value]
+            return [LegacyDownloader._copy_option_value(item) for item in value]
         if isinstance(value, tuple):
-            return tuple(DOORDownloader._copy_option_value(item) for item in value)
+            return tuple(LegacyDownloader._copy_option_value(item) for item in value)
         if isinstance(value, set):
-            return {DOORDownloader._copy_option_value(item) for item in value}
+            return {LegacyDownloader._copy_option_value(item) for item in value}
         return deepcopy(value)
 
     def check_options(self, options: Optional[Mapping] = None) -> dict:
@@ -870,21 +623,6 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
             combination has no data.
         """
         
-        if self._contract_source is not None:
-            source = self._resolve_data_source()
-            last_ts_input = source.get_last_published_ts()
-            availability_range = ts.TimeRange(last_ts_input.start, last_ts_input.end)
-            request = self.build_request(availability_range)
-            if not hasattr(self, "destination"):
-                raise ValueError("No destination specified")
-            outputs = [
-                self.destination.get_last_ts(**case)
-                for case in destination_cases(request, self.destination)
-            ]
-            if any(output is None for output in outputs):
-                return last_ts_input, None
-            return last_ts_input, min(outputs)
-
         last_ts_output = None
 
         if hasattr(self, 'variables'):
@@ -948,7 +686,7 @@ class DOORDownloader(ABC, metaclass=MetaDOORDownloader):
 
         return ds
 
-class URLDownloader(DOORDownloader):
+class URLDownloader(LegacyDownloader):
     """
     Downloader for data from a URL.
     This typer of downloader is useful for data that can be downloaded from a URL.
@@ -1016,7 +754,7 @@ class URLDownloader(DOORDownloader):
 
         return True
 
-class FTPDownloader(DOORDownloader):
+class FTPDownloader(LegacyDownloader):
     """
     Downloader for data from an FTP server via FTP or SFTP.
     This typer of downloader is useful for data that can be downloaded from an FTP server.
@@ -1145,7 +883,7 @@ class FTPDownloader(DOORDownloader):
                 pass
         return False
                 
-class APIDownloader(DOORDownloader):
+class APIDownloader(LegacyDownloader):
     """
     Downloader for data from an API.
     This typer of downloader is useful for data that can be downloaded from an API.
@@ -1190,5 +928,372 @@ class APIDownloader(DOORDownloader):
     
     def retrieve(self, **kwargs):
         return self._get_client().retrieve(**kwargs)
+
+class DOORDownloader:
+    """Composition facade for provider-independent DOOR data sources.
+
+    Direct construction always selects a source registered in `DataSourceRegistry`.
+    `from_options()` additionally acts as the workflow compatibility factory: it
+    returns this facade for migrated sources and a `LegacyDownloader` subclass for
+    sources that have not yet migrated.
+    """
+
+    name = "DOOR_Downloader"
+    _new_contract_registry = data_source_registry
+
+    def __init__(
+        self,
+        *,
+        source: str,
+        source_registry: DataSourceRegistry | None = None,
+        product: str | None = None,
+        variables: Sequence[str] | None = None,
+        bounds: sp.BoundingBox | list[float] | tuple[float] | Dataset | str | None = None,
+        destination: Dataset | Mapping | str | None = None,
+        representation=None,
+        qualifiers: Mapping | None = None,
+        options: Mapping | None = None,
+        mapper: DatasetItemMapper | None = None,
+    ) -> None:
+        """Create a lazily resolved provider-independent facade.
+
+        Args:
+            source: Registered new-contract source key or alias.
+            source_registry: Registry used to resolve `source`. Defaults to the shared
+                provider-independent registry.
+            product: Optional source product retained as a request default.
+            variables: Optional variables retained as request defaults.
+            bounds: Optional spatial bounds retained as a request default.
+            destination: Optional d3tools destination used by persistence calls.
+            representation: Optional delivery representation retained as a request
+                default.
+            qualifiers: Optional identity qualifier defaults.
+            options: Optional operational option defaults.
+            mapper: Optional item-to-destination mapping used by `get_data()`.
+
+        Raises:
+            TypeError: If the registry, mappings, or destination are invalid.
+            ValueError: If `source` is not registered or bounds are invalid.
+
+        Note:
+            Construction does not create the selected `DataSource`, authenticate, or
+            contact its provider. Caller-owned default containers are copied.
+        """
+        self.log = logging.getLogger("door." + self.name)
+        self._data_source = None
+        self._data_source_registry = source_registry or self._new_contract_registry
+        if not isinstance(self._data_source_registry, DataSourceRegistry):
+            raise TypeError("'source_registry' must be a DataSourceRegistry or None")
+        self._contract_source = self._data_source_registry.canonical_source(source)
+        if qualifiers is not None and not isinstance(qualifiers, Mapping):
+            raise TypeError("'qualifiers' must be a mapping or None")
+        if options is not None and not isinstance(options, Mapping):
+            raise TypeError("'options' must be a mapping or None")
+        self._request_defaults = {
+            "product": product,
+            "variables": self._copy_option_value(variables),
+            "representation": self._copy_option_value(representation),
+            "qualifiers": self._copy_option_value(qualifiers or {}),
+            "options": self._copy_option_value(options or {}),
+        }
+        self._dataset_mapper = mapper
+        self.set_bounds(bounds)
+        self.set_destination(destination)
+
+    @classmethod
+    def from_options(
+        cls,
+        source: Mapping | str | None,
+        *args,
+        **kwargs,
+    ) -> DOORDownloader | LegacyDownloader:
+        """Build a new facade or route an unmigrated source to its legacy class.
+
+        Args:
+            source: Registered source name or complete downloader configuration.
+            *args: Positional arguments forwarded only to a legacy downloader.
+            **kwargs: Values merged over a configuration mapping.
+
+        Returns:
+            A `DOORDownloader` for a migrated source, otherwise the selected
+            `LegacyDownloader` subclass instance.
+
+        Raises:
+            TypeError: If configuration values have invalid types.
+            ValueError: If no source is specified or the source is unknown.
+
+        Note:
+            Direct `DOORDownloader(...)` construction never returns a legacy object;
+            compatibility routing occurs only through this factory method.
+        """
+        if isinstance(source, Mapping):
+            init_options = dict(source)
+            init_options.update(kwargs)
+            source_name = init_options.pop("source", None)
+        elif isinstance(source, str) or source is None:
+            source_name = source
+            init_options = kwargs.copy()
+        else:
+            raise TypeError("'source' must be a mapping, a string, or None")
+        if source_name is None:
+            raise ValueError("No data source specified in downloader options")
+
+        try:
+            cls._new_contract_registry.canonical_source(source_name)
+        except ValueError:
+            legacy_options = {"source": source_name, **init_options}
+            return LegacyDownloader.from_options(legacy_options, *args)
+        if args:
+            raise TypeError("positional arguments are supported only by legacy sources")
+        return cls(source=source_name, **init_options)
+
+    def _resolve_data_source(self) -> DataSource:
+        """Return the selected adapter, constructing it on first use."""
+        if self._data_source is None:
+            self._data_source = self._data_source_registry.create(self._contract_source)
+        return self._data_source
+
+    @staticmethod
+    def _copy_option_value(value):
+        """Copy option containers while retaining built dataset-like objects."""
+        return LegacyDownloader._copy_option_value(value)
+
+    @staticmethod
+    def _normalize_time_range(
+        time_range: ts.TimeRange | Sequence[dt.datetime],
+    ) -> ts.TimeRange:
+        """Convert supported time inputs to a d3tools time range."""
+        return LegacyDownloader._normalize_time_range(time_range)
+
+    @staticmethod
+    def _coerce_bounds(
+        bounds: sp.BoundingBox | list[float] | tuple[float] | Dataset | str,
+    ) -> sp.BoundingBox:
+        """Return a bounding box for one supported configuration value."""
+        return LegacyDownloader._coerce_bounds(bounds)
+
+    @staticmethod
+    def _coerce_destination(destination: Dataset | Mapping | str) -> Dataset:
+        """Return a d3tools dataset for one supported destination value."""
+        return LegacyDownloader._coerce_destination(destination)
+
+    def set_bounds(
+        self,
+        bounds: sp.BoundingBox | list[float] | tuple[float] | Dataset | str | None,
+    ) -> None:
+        """Set retained facade bounds from one supported value.
+
+        Args:
+            bounds: Bounding box, four coordinates, raster path, d3tools dataset, or
+                `None` to retain existing bounds.
+        """
+        if bounds is not None:
+            self.bounds = self._coerce_bounds(bounds)
+
+    def set_destination(self, destination: Dataset | Mapping | str | None) -> None:
+        """Set the retained d3tools destination from one supported value.
+
+        Args:
+            destination: Dataset, dataset configuration, path, or `None` to retain the
+                existing destination.
+        """
+        if destination is not None:
+            self.destination = self._coerce_destination(destination)
+
+    @classmethod
+    def _merge_request_mapping(
+        cls,
+        name: str,
+        defaults: Mapping,
+        overrides: Mapping | None,
+    ) -> dict:
+        """Copy and merge one retained request mapping."""
+        if overrides is not None and not isinstance(overrides, Mapping):
+            raise TypeError(f"'{name}' must be a mapping or None")
+        merged = cls._copy_option_value(defaults)
+        if overrides is not None:
+            merged.update(
+                {key: cls._copy_option_value(value) for key, value in overrides.items()}
+            )
+        return merged
+
+    def build_request(
+        self,
+        time_range: ts.TimeRange | Sequence[dt.datetime],
+        space_bounds: sp.BoundingBox | list[float] | tuple[float] | Dataset | str | None = None,
+        *,
+        product=_UNSET,
+        variables=_UNSET,
+        representation=_UNSET,
+        qualifiers: Mapping | None = None,
+        options: Mapping | None = None,
+    ) -> DownloadRequest:
+        """Build an immutable request from facade defaults and call overrides.
+
+        Scalar selectors replace retained defaults. Qualifier and operational option
+        mappings merge by key, with call values taking precedence. Call-specific bounds
+        do not replace retained facade bounds.
+
+        Args:
+            time_range: d3tools time range or non-empty datetime sequence.
+            space_bounds: Optional call-specific bounds.
+            product: Optional call-specific product, including an explicit `None`.
+            variables: Optional call-specific variable sequence.
+            representation: Delivery representation object or construction mapping.
+            qualifiers: Identity qualifier overrides.
+            options: Operational option overrides.
+
+        Returns:
+            A new immutable provider-bound request.
+
+        Raises:
+            TypeError: If input containers or supported configuration forms are invalid.
+            ValueError: If a datetime sequence or bounds value is invalid.
+            RequestValidationError: If required request fields are absent or invalid.
+        """
+        normalized_time = self._normalize_time_range(time_range)
+        bounds = (
+            getattr(self, "bounds", None)
+            if space_bounds is None
+            else self._coerce_bounds(space_bounds)
+        )
+        selected_product = (
+            self._request_defaults["product"] if product is _UNSET else product
+        )
+        selected_variables = (
+            self._request_defaults["variables"] if variables is _UNSET else variables
+        )
+        if selected_variables is None:
+            raise RequestValidationError("'variables' must be configured")
+        selected_representation = (
+            self._request_defaults["representation"]
+            if representation is _UNSET
+            else representation
+        )
+        if selected_representation is None:
+            selected_representation = DeliveryRepresentation()
+        elif isinstance(selected_representation, Mapping):
+            selected_representation = DeliveryRepresentation(
+                **dict(selected_representation)
+            )
+        return DownloadRequest(
+            product=selected_product,
+            variables=self._copy_option_value(selected_variables),
+            time=normalized_time,
+            bounds=bounds,
+            representation=selected_representation,
+            qualifiers=self._merge_request_mapping(
+                "qualifiers", self._request_defaults["qualifiers"], qualifiers
+            ),
+            options=self._merge_request_mapping(
+                "options", self._request_defaults["options"], options
+            ),
+        )
+
+    def fetch(
+        self,
+        time_range: ts.TimeRange | Sequence[dt.datetime],
+        space_bounds: sp.BoundingBox | list[float] | tuple[float] | Dataset | str | None = None,
+        *,
+        product=_UNSET,
+        variables=_UNSET,
+        representation=_UNSET,
+        qualifiers: Mapping | None = None,
+        options: Mapping | None = None,
+    ) -> DownloadResult:
+        """Build a request and return its caller-owned streaming provider result.
+
+        Args:
+            time_range: d3tools time range or non-empty datetime sequence.
+            space_bounds: Optional call-specific bounds.
+            product: Optional call-specific product, including an explicit `None`.
+            variables: Optional call-specific variable sequence.
+            representation: Delivery representation object or construction mapping.
+            qualifiers: Identity qualifier overrides.
+            options: Operational option overrides.
+
+        Returns:
+            An open single-pass result. The caller owns its context and cleanup.
+
+        Raises:
+            RequestValidationError: If request or capability validation fails.
+            UnsupportedRepresentationError: If the representation is unsupported.
+            ProviderError: If the provider fails while preparing the result.
+
+        Note:
+            Fetching does not require, inspect, or write a destination.
+        """
+        request = self.build_request(
+            time_range,
+            space_bounds,
+            product=product,
+            variables=variables,
+            representation=representation,
+            qualifiers=qualifiers,
+            options=options,
+        )
+        return self._resolve_data_source().fetch(request)
+
+    def get_data(
+        self,
+        time_range: ts.TimeRange | Sequence[dt.datetime],
+        space_bounds: sp.BoundingBox | None = None,
+        destination: Dataset | Mapping | str | None = None,
+        options: Mapping | None = None,
+    ) -> None:
+        """Fetch and persist data while retaining the workflow `None` return.
+
+        Args:
+            time_range: d3tools time range or non-empty datetime sequence.
+            space_bounds: Optional call-specific bounds.
+            destination: Optional call-specific destination. The retained destination is
+                used when omitted.
+            options: Operational option overrides.
+
+        Raises:
+            ValueError: If no destination is configured.
+            ProviderError: If provider retrieval fails.
+            PersistenceError: If mapping, writing, or payload cleanup fails.
+        """
+        resolved_destination = (
+            getattr(self, "destination", None)
+            if destination is None
+            else self._coerce_destination(destination)
+        )
+        if resolved_destination is None:
+            raise ValueError("No destination specified")
+        result = self.fetch(time_range, space_bounds, options=options)
+        save_to_d3dataset(result, resolved_destination, self._dataset_mapper)
+        return None
+
+    def get_last_ts(self, **kwargs) -> tuple[ts.TimeStep | ts.TimeRange, ts.TimeStep | None]:
+        """Return provider availability and complete destination availability.
+
+        Args:
+            **kwargs: Additional filters forwarded to destination lookups.
+
+        Returns:
+            Provider availability and the earliest last output across every required
+            destination identity case. The destination value is `None` if any case is
+            absent.
+
+        Raises:
+            ValueError: If no destination is configured.
+            ProviderError: If live provider availability discovery fails.
+        """
+        source = self._resolve_data_source()
+        last_ts_input = source.get_last_published_ts()
+        availability_range = ts.TimeRange(last_ts_input.start, last_ts_input.end)
+        request = self.build_request(availability_range)
+        if not hasattr(self, "destination"):
+            raise ValueError("No destination specified")
+        outputs = [
+            self.destination.get_last_ts(**case, **kwargs)
+            for case in destination_cases(request, self.destination)
+        ]
+        if any(output is None for output in outputs):
+            return last_ts_input, None
+        return last_ts_input, min(outputs)
+
 
 Downloader = DOORDownloader

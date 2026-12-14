@@ -145,8 +145,6 @@ def test_variables_must_be_configured():
         facade.build_request(_time_range())
 
 
-def test_legacy_downloader_cannot_build_core_request():
-    downloader = DOORDownloader()
-
-    with pytest.raises(TypeError, match="composed facade"):
-        downloader.build_request(_time_range())
+def test_direct_facade_construction_requires_a_registered_source():
+    with pytest.raises(TypeError, match="source"):
+        DOORDownloader()

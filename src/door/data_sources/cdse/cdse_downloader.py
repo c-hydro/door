@@ -15,12 +15,12 @@ from d3tools import spatial as sp
 from d3tools.data import Dataset
 
 # internal imports
-from ...base_downloaders import DOORDownloader
+from ...base_downloaders import LegacyDownloader
 from ...utils import HTTPTransport
 from ...utils.auth import get_credentials
 
 
-class CDSEDownloader(DOORDownloader):
+class CDSEDownloader(LegacyDownloader):
     source = "CDSE"
     name = "CDSE_Downloader"
 

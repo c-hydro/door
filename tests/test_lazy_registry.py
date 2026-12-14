@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from door.base_downloaders import DOORDownloader
+from door.base_downloaders import LegacyDownloader
 from door.data_sources import available_sources, registry
 
 EXPECTED_SOURCES = (
@@ -74,16 +74,17 @@ def test_package_exports_are_explicit_and_keep_downloader_alias():
     assert door.__all__ == [
         "DOORDownloader",
         "Downloader",
+        "LegacyDownloader",
         "available_sources",
         *registry.SOURCE_CLASS_NAMES,
     ]
 
 
 def test_factory_loads_known_source_case_insensitively():
-    downloader_class = DOORDownloader.get_subclass("chirps")
+    downloader_class = LegacyDownloader.get_subclass("chirps")
 
     assert downloader_class.__name__ == "CHIRPSDownloader"
-    assert DOORDownloader.subclasses["CHIRPS"] is downloader_class
+    assert LegacyDownloader.subclasses["CHIRPS"] is downloader_class
 
 
 def test_data_sources_module_preserves_lazy_class_export():

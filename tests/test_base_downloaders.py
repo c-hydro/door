@@ -9,10 +9,10 @@ from d3tools import spatial as sp
 from d3tools import timestepping as ts
 from d3tools.data import Dataset
 
-from door.base_downloaders import DOORDownloader
+from door.base_downloaders import LegacyDownloader
 
 
-class _TimeDownloader(DOORDownloader):
+class _TimeDownloader(LegacyDownloader):
     """Minimal downloader used to exercise base time handling."""
 
     def _get_data_ts(self, timestep, space_bounds, tmp_path):
@@ -26,7 +26,7 @@ class _NoTimestepsDownloader(_TimeDownloader):
         return []
 
 
-class _ItemDownloader(DOORDownloader):
+class _ItemDownloader(LegacyDownloader):
     """Downloader returning a configurable per-timestep result."""
 
     def __init__(self, items):
@@ -55,7 +55,7 @@ class _CatalogDownloader(_TimeDownloader):
     }
 
 
-class _PathRecordingDownloader(DOORDownloader):
+class _PathRecordingDownloader(LegacyDownloader):
     """Downloader recording temporary paths received during processing."""
 
     def __init__(self, error=None):

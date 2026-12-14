@@ -1,6 +1,6 @@
 """Tests for the provider-independent DOORDownloader construction seam."""
 
-from door.base_downloaders import DOORDownloader
+from door.base_downloaders import DOORDownloader, LegacyDownloader
 from door.core import (
     DataSource,
     DataSourceRegistry,
@@ -99,18 +99,21 @@ def test_unregistered_source_still_uses_legacy_factory(monkeypatch):
     registry = DataSourceRegistry()
     monkeypatch.setattr(DOORDownloader, "_new_contract_registry", registry)
 
-    with monkeypatch.context() as context:
-        context.setattr(
-            DOORDownloader,
-            "get_subclass",
-            classmethod(lambda cls, source: _LegacySource),
-        )
-        downloader = DOORDownloader.from_options("LEGACY")
+    downloader = DOORDownloader.from_options("LEGACY")
 
     assert isinstance(downloader, _LegacySource)
+    assert not isinstance(downloader, DOORDownloader)
 
 
-class _LegacySource(DOORDownloader):
+def test_facade_and_legacy_bases_expose_distinct_protocols():
+    assert not hasattr(DOORDownloader, "_get_data_ts")
+    assert not hasattr(DOORDownloader, "_loop_timesteps_and_save_data")
+    assert not hasattr(LegacyDownloader, "fetch")
+    assert not issubclass(LegacyDownloader, DOORDownloader)
+    assert not issubclass(DOORDownloader, LegacyDownloader)
+
+
+class _LegacySource(LegacyDownloader):
     source = "LEGACY"
 
     def _get_data_ts(self, timestep, space_bounds, tmp_path):

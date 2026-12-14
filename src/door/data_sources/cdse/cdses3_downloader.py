@@ -7,13 +7,13 @@ import re
 import boto3
 from botocore.exceptions import ClientError
 
-from ...base_downloaders import DOORDownloader
+from ...base_downloaders import LegacyDownloader
 from ...utils.auth import get_credentials
 
 from d3tools.spatial import BoundingBox, crop_to_bb
 from d3tools.timestepping import TimeStep, TimeRange
 
-class CDSES3Downloader(DOORDownloader):
+class CDSES3Downloader(LegacyDownloader):
     source = "CDSE-S3"
     name = "CDSE-S3_downloader"
 

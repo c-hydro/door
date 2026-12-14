@@ -6,14 +6,14 @@ import numpy as np
 from datetime import datetime
 from typing import Optional
 
-from ...base_downloaders import DOORDownloader
+from ...base_downloaders import LegacyDownloader
 from ...utils import HTTPTransport, RetryPolicy
 from ...utils.auth import get_credentials
 
 from d3tools.spatial import BoundingBox
 from d3tools import timestepping as ts
 
-class CMRDownloader(DOORDownloader):
+class CMRDownloader(LegacyDownloader):
     """
     This class is a downloader for through the Common Metadata Repository (CMR).
     This includes NASA's Earthdata such as VIIRS and MODIS data.

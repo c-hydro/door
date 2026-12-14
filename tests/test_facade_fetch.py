@@ -106,6 +106,6 @@ def test_provider_failure_propagates_without_result_ownership_transfer():
         facade.fetch(_time_range())
 
 
-def test_legacy_downloader_cannot_fetch_through_core_contract():
-    with pytest.raises(TypeError, match="composed facade"):
-        DOORDownloader().fetch(_time_range(), variables=("rain",))
+def test_direct_facade_construction_cannot_create_a_legacy_downloader():
+    with pytest.raises(TypeError, match="source"):
+        DOORDownloader()

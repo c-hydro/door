@@ -4,14 +4,14 @@ from typing import Optional, Generator, Sequence
 from time import sleep
 import datetime as dt
 
-from ...base_downloaders import DOORDownloader
+from ...base_downloaders import LegacyDownloader
 from ...utils.auth import get_credentials
 
 from d3tools.spatial import BoundingBox
 from d3tools.timestepping import TimeRange, TimeStep, Hour
 from d3tools.data import Dataset
 
-class DROPS2Downloader(DOORDownloader):
+class DROPS2Downloader(LegacyDownloader):
     
     source = "DROPS2"
     name = "DROPS2_Downloader"
