@@ -37,8 +37,10 @@ and still inherits several packaging and import problems.
 
 The `architecture_restructure` branch now provides a deliberately stabilised base, an
 implemented provider-independent core contract, and the completed Phase 1C release
-foundation. The next implementation step is to prove the contract with one simple
-monitoring provider, not to repair every source in parallel.
+foundation. The next implementation step is Phase 2: connect that contract to the
+public `DOORDownloader` API and the existing d3tools workflow shape. One simple
+monitoring provider should be migrated only after that integration boundary works with
+a synthetic source; sources should not be repaired in parallel.
 
 ## Current status after Phase 1C
 
@@ -643,13 +645,154 @@ decisions are in `docs/notes/phase-1c-status.md`.
 
 ### Phase 2: d3tools 3 integration
 
-1. Extend the implemented d3tools persistence and request-based `get_data()` composition
-   with translation from the existing legacy method signature and JSON configuration.
-2. Test all stable JSON examples with object construction and a mocked execution.
-3. Define completeness and `get_last_ts()` semantics for variables, tiles, preliminary
-   states, and aggregation variants.
-4. Document standalone and workflow usage from the same source adapter.
-5. Add migration documentation from legacy scripts and current 2.x JSON files.
+#### Phase 2 public API decision
+
+Decision date: 2026-12-11.
+
+`DOORDownloader` remains the main public-facing object. The implemented design has one
+concrete `DOORDownloader` facade rather than one public downloader subclass per source.
+It owns the stable user and workflow API, selects a provider implementation from the
+registry, resolves defaults and call-time overrides, and coordinates persistence and
+destination completeness. Provider-specific implementations conform to `DataSource`
+and are collaborators selected by the facade, not subclasses defining the public API.
+
+The intended shape is:
+
+```text
+JSON mapping or Python keyword arguments
+        |
+        v
+DOORDownloader.from_options(...) or DOORDownloader(...)
+        |
+        +-- retained, validated request defaults
+        +-- selected DataSource from the lazy registry
+        +-- optional d3tools destination and persistence mapping
+        |
+        v
+fetch(time_range, overrides...) or get_data(time_range, overrides...)
+        |
+        v
+complete immutable DownloadRequest
+        |
+        v
+DataSource.fetch(request) -> DownloadResult
+        |
+        +-- fetch(): return the result to the caller
+        `-- get_data(): save_to_d3dataset(result, destination)
+```
+
+The facade is instantiated with default request arguments such as product, variables,
+bounds, delivery representation, qualifiers, and operational options. A call may
+override supported defaults without mutating the facade or caller-owned mappings. The
+facade resolves the defaults and overrides into a new immutable `DownloadRequest` for
+each operation. This deliberately stays close to the current API, in which
+`from_options()` constructs a reusable downloader and d3tools later calls
+`get_data(time_range)`.
+
+Do not add a public `DownloaderConfig` dataclass duplicating nearly every
+`DownloadRequest` field. `DOORDownloader` may use a small private implementation detail
+to store normalised defaults, but `DownloadRequest` is the single public value object
+at the provider-operation boundary. It remains useful because it is a complete,
+immutable execution snapshot, gives every `DataSource` one stable method signature,
+isolates providers from JSON and override provenance, and permits safe testing and
+concurrent/repeated use of one facade.
+
+`DownloadRequest` should no longer contain `source`. By the time the request exists,
+the facade has already selected the `DataSource`; retaining a source selector would
+mix registry routing with a source-bound operation and permit contradictory calls. The
+source remains required in facade construction/JSON configuration and in `DataItem`
+identity and provenance after data leaves the provider.
+
+Destination configuration is facade/workflow state, not provider request state, and
+must not be added to `DownloadRequest`. `fetch()` must work without a destination.
+`get_data()` uses the same `fetch()` path and then persists through
+`save_to_d3dataset()`; providers must not write destinations directly.
+
+Construction and `from_options()` validate static configuration through registry and
+capability metadata without authenticating, contacting providers, or importing
+unselected optional provider dependencies. Runtime validation covers the completed time
+selection, call-specific bounds and overrides, live credentials, and provider state.
+
+The existing public compatibility surface should be preserved where coherent:
+
+- `DOORDownloader.from_options(mapping)` continues accepting the supported d3tools JSON
+  section mapping;
+- `get_data(time_range, space_bounds=None, destination=None, options=None)` continues
+  returning `None` and accepts call-time overrides;
+- `fetch(time_range, ...)` exposes the streaming `DownloadResult` without persistence;
+- an internal or public `build_request(time_range, ...)` may expose deterministic
+  request construction if tests and advanced callers benefit from it;
+- `get_last_ts()` remains on the facade because it combines provider availability with
+  destination completeness; and
+- legacy source-specific downloader imports use the separate, transitional
+  `LegacyDownloader` hierarchy. `DOORDownloader.from_options()` routes unmigrated
+  source keys to that hierarchy, while direct facade construction never changes type.
+  New provider code implements `DataSource` by composition rather than extending the
+  legacy protocol inheritance tree.
+
+#### Phase 2 implementation instructions for the next agent
+
+Work in narrow, reviewable slices and preserve all current legacy-provider behaviour
+until a provider is deliberately migrated in Phase 3.
+
+1. **Reconcile the core model with the facade decision.** Remove `source` from
+   `DownloadRequest` and update its validation, docstrings, capability validation,
+   synthetic tests, and all current constructors. Keep source identity on result items.
+   Run the focused `tests/core` suite before proceeding.
+2. **Introduce the single facade without deleting the legacy path.** Refactor
+   `DOORDownloader` so it can retain normalised defaults, a lazily resolved
+   `DataSource`, and an optional destination. During migration, use an explicit branch
+   or compatibility wrapper so existing source subclasses still execute their current
+   `_get_data_ts()` lifecycle unchanged.
+3. **Make registry responsibilities explicit.** Add or adapt a lazy registry that maps
+   canonical source keys and aliases to `DataSource` factories/classes. Selecting one
+   source must not import unrelated providers. Keep the existing legacy export registry
+   working for compatibility until source-specific imports are migrated.
+4. **Implement deterministic request construction.** Resolve the normalised runtime
+   `TimeRange`, facade defaults, and per-call bounds/options into a fresh
+   `DownloadRequest`. Define explicit merge rules for representation, qualifiers, and
+   operational options; copy caller containers; never mutate retained defaults. Reject
+   unknown or ambiguous options rather than silently losing them. Test defaults,
+   overrides, repeated calls, failed validation, and caller-mapping isolation.
+5. **Add the public `fetch()` path.** `DOORDownloader.fetch(time_range, ...)` builds the
+   request and calls only the selected `DataSource.fetch(request)`. It returns the
+   single-pass `DownloadResult` without requiring or touching a destination. Test the
+   exact request passed to a synthetic source and result ownership on success/failure.
+6. **Route `get_data()` through the same provider path.** For a new-contract source,
+   retain the legacy signature, call `fetch()`, then call `save_to_d3dataset()` with the
+   resolved destination and mapper, and return `None`. Verify absence-only results make
+   no writes, provider errors remain provider errors, persistence errors retain partial
+   reports, and payload/staging cleanup occurs. Do not duplicate provider retrieval or
+   destination writing in the facade.
+7. **Define facade completeness.** Keep the return shape
+   `(last_source_available, last_destination_complete)`. Destination completeness is
+   the earliest last output across every required variable, reduction/aggregation,
+   tile/partition, publication state, and identity qualifier used by destination keys;
+   if any required case is absent, it is `None`. Provider lookup failures raise rather
+   than masquerade as absence. Extract reusable case calculation instead of duplicating
+   it in each source.
+8. **Prove the supported JSON path with mocks.** In d3tools, retain delegation of the
+   complete section mapping to `DOORDownloader.from_options()` and execution through
+   `get_data(time_range)`. Add an integration test using the currently supported JSON
+   shape, a synthetic registered `DataSource`, and a mocked/in-memory destination. It
+   must assert construction, final request fields, persistence arguments, cleanup, and
+   the `None` compatibility return without network access.
+9. **Document both entry points.** Show standalone Python construction plus `fetch()`,
+   Python persistence through `get_data()`, and unchanged d3tools JSON usage. Explain
+   defaults and call-time overrides, the facade/provider boundary, result lifecycle,
+   and which legacy providers still use the compatibility path. Do not document Phase 3
+   providers as migrated before tests prove it.
+10. **Validate both repositories.** Use the shared workspace virtual environment. Run
+    focused tests while developing, then the full DOOR and affected d3tools suites,
+    their configured documentation checks where documentation changed, Ruff checks
+    matching CI, and `git diff --check`. Preserve unrelated working-tree changes and do
+    not merge, publish, tag, or migrate a real provider as part of Phase 2.
+
+Phase 2 is complete when one `DOORDownloader` facade can be built from the supported
+JSON shape, resolve a synthetic source lazily, create an immutable request from defaults
+plus runtime overrides, return its result through `fetch()`, persist that same result
+through `get_data()`, and report tested completeness without changing existing legacy
+provider behaviour. Only then should Phase 3 migrate one simple monitoring source.
 
 ### Contract-design gate — resolved
 
@@ -674,9 +817,10 @@ starts in DOOR and may contribute a smaller common abstraction to a later d3tool
 release only after DOOR, DAM, and DRYES use cases demonstrate that common contract.
 
 The core implementation is proven with synthetic adapters and focused contract tests.
-The next provider step is one simple monitoring source after the Phase 1C lazy-import,
-constructor-lifecycle, and transport foundations it requires. Deep repairs to all
-current sources do not precede that work.
+Phase 2 now connects it to the single public `DOORDownloader` facade and existing JSON
+workflow shape. The next provider step is one simple monitoring source only after that
+facade path is proven end to end. Deep repairs to all current sources do not precede
+that work.
 
 ### Phase 3: migrate the stable monitoring cohort
 
@@ -699,6 +843,17 @@ mark stable. Fix stale examples (`CLMS`) and remove or clearly quarantine unusab
 Design and implement the forecast dataset/catalogue capability in d3tools 3.x, then make
 DOOR use it through d3tools' public interfaces. Keep provider-specific code independent
 of workflow execution details so this work does not require another source rewrite.
+
+### Post-restructuring completeness cleanup
+
+The Phase 2 `destination_cases()` helper deliberately preserves the former
+variable/tile/aggregation completeness behavior. It remains too aware of destination
+catalogue dimensions and should eventually delegate case expansion to `d3tools.cases`.
+DOOR should describe expected output identity, including arbitrary qualifiers, while
+d3tools and the destination determine concrete catalogue cases and the earliest complete
+timestep. This is deferred until initial source migrations demonstrate the required
+identity dimensions; the actionable backlog and interim guardrails are in
+`docs/notes/post-restructuring-backlog.md`.
 
 ## Stable release acceptance criteria
 
@@ -728,6 +883,20 @@ A release candidate should not be called stable until all are true:
 
 - Minimal pre-architecture stabilisation is complete. The new core contract comes before
   deep transport hardening or source-by-source migration.
+- `DOORDownloader` remains the main public-facing API and is one concrete facade that
+  selects provider-specific `DataSource` implementations by composition. Unmigrated
+  providers remain isolated under `LegacyDownloader`; provider implementations are not
+  the future public downloader subclass hierarchy.
+- A downloader retains validated request defaults and creates a fresh immutable
+  `DownloadRequest` from those defaults plus call-time overrides for every `fetch()` or
+  `get_data()` operation. No parallel public `DownloaderConfig` model will duplicate
+  the request fields.
+- `DownloadRequest` represents an operation against an already selected source and
+  therefore does not contain a source selector. Source selection belongs to facade
+  construction and the registry; source identity remains on produced item provenance.
+- `fetch()` returns the provider result without requiring a destination. `get_data()`
+  uses that same fetch path and adds d3tools persistence while retaining the existing
+  workflow-facing signature and `None` return convention.
 - DOOR's Python API is not intended to be independent of d3tools. It should reuse
   d3tools' public time, spatial, dataset, and file-I/O tools while keeping provider logic
   independent of d3tools workflow execution and JSON internals.

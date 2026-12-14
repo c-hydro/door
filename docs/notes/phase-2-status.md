@@ -86,6 +86,10 @@ queries every case independently. Its destination result is the earliest last ou
 or `None` if any required case is absent. Legacy completeness behavior remains on the
 compatibility branch.
 
+This helper is a transitional preservation of the former completeness algorithm, not
+the intended final ownership boundary. The planned d3tools-cases redesign and guardrails
+are recorded in `docs/notes/post-restructuring-backlog.md`.
+
 ## d3tools JSON workflow proof
 
 d3tools 3 already delegates the complete door section mapping to
