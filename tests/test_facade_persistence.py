@@ -17,9 +17,9 @@ from door.core import (
     PersistenceError,
     ProductCapabilities,
     ProviderError,
-    RepresentationCapabilities,
     SourceCapabilities,
     SupportStatus,
+    TemporalCapabilities,
     TimeModel,
 )
 
@@ -45,7 +45,7 @@ class _Source(DataSource):
                 name=None,
                 default=True,
                 variables=("rain",),
-                representations=(RepresentationCapabilities(name="native"),),
+                temporal=TemporalCapabilities(frequencies=()),
             ),
         ),
     )

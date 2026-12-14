@@ -10,15 +10,15 @@ from door.base_downloaders import DOORDownloader
 from door.core import (
     DataSource,
     DataSourceRegistry,
-    DeliveryRepresentation,
     DownloadResult,
     MonitoringDataItem,
     MonitoringIdentity,
     ProductCapabilities,
     QualifierCapability,
-    RepresentationCapabilities,
     SourceCapabilities,
+    SpatialCapabilities,
     SupportStatus,
+    TemporalCapabilities,
     TimeModel,
 )
 
@@ -50,14 +50,12 @@ class _SyntheticWorkflowSource(DataSource):
                 default=True,
                 variables=("rain",),
                 qualifiers=(QualifierCapability(name="version", values=("v1",)),),
-                representations=(
-                    RepresentationCapabilities(
-                        name="daily",
-                        temporal_frequencies=("daily",),
-                        reductions={"rain": ("sum",)},
-                    ),
+                temporal=TemporalCapabilities(
+                    frequencies=("daily",),
+                    default_frequency="daily",
+                    aggregations={"rain": ("sum",)},
                 ),
-                supports_spatial_subset=True,
+                spatial=SpatialCapabilities(supports_subset=True),
             ),
         ),
     )
@@ -76,7 +74,8 @@ class _SyntheticWorkflowSource(DataSource):
                     product=request.product,
                     variables=request.variables,
                     valid_time=Day.from_date(request.time.start),
-                    representation=request.representation,
+                    temporal_frequency=request.temporal_frequency,
+                    aggregations=request.aggregations,
                     qualifiers=request.qualifiers,
                 ),
                 payload,
@@ -103,11 +102,8 @@ def test_supported_json_shape_constructs_executes_persists_and_cleans(monkeypatc
         "variables": ["rain"],
         "bounds": [10, 20, 30, 40],
         "destination": {"path": "unused", "filename": "synthetic.tif"},
-        "representation": {
-            "name": "daily",
-            "temporal_frequency": "daily",
-            "reductions": {"rain": "sum"},
-        },
+        "temporal_frequency": "daily",
+        "aggregations": {"rain": "sum"},
         "qualifiers": {"version": "v1"},
         "options": {"timeout": 30},
     }
@@ -130,11 +126,8 @@ def test_supported_json_shape_constructs_executes_persists_and_cleans(monkeypatc
     assert request.time.start == dt.datetime(2024, 1, 1)
     assert request.time.end == dt.datetime(2024, 1, 2)
     assert request.bounds.bbox == (10, 20, 30, 40)
-    assert request.representation == DeliveryRepresentation(
-        name="daily",
-        temporal_frequency="daily",
-        reductions={"rain": "sum"},
-    )
+    assert request.temporal_frequency == "daily"
+    assert request.aggregations == {"rain": "sum"}
     assert request.qualifiers == {"version": "v1"}
     assert request.options == {"timeout": 30}
     assert len(destination.writes) == 1

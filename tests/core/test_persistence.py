@@ -11,7 +11,6 @@ from door.core import (
     ConfigurationError,
     DataIdentity,
     DataItem,
-    DeliveryRepresentation,
     DownloadResult,
     EnsembleIdentity,
     ForecastDataItem,
@@ -61,11 +60,8 @@ def _monitoring_item(payload=None, **identity_overrides) -> MonitoringDataItem:
         "variables": ("rain",),
         "valid_time": Day.from_date(dt.datetime(2024, 1, 1)),
         "publication_state": PublicationState.PRELIMINARY,
-        "representation": DeliveryRepresentation(
-            name="daily",
-            temporal_frequency="daily",
-            reductions={"rain": "sum"},
-        ),
+        "temporal_frequency": "daily",
+        "aggregations": {"rain": "sum"},
         "partition": "west",
         "qualifiers": {"version": "v1"},
     }
@@ -92,7 +88,6 @@ def _forecast_item(payload=None) -> ForecastDataItem:
             issue_time=issue_time,
             lead_time=dt.timedelta(hours=6),
             ensemble=EnsembleIdentity(),
-            representation=DeliveryRepresentation(name="run-cube"),
         ),
         payload or _Payload("forecast"),
     )
@@ -114,7 +109,6 @@ class TestDefaultDatasetMapping:
         assert options["agg_method"] == "sum"
         assert options["partition"] == "west"
         assert options["publication_state"] == "preliminary"
-        assert options["representation"] == "daily"
         assert options["temporal_frequency"] == "daily"
 
     def test_forecast_mapping_uses_issue_time_and_preserves_valid_axes(self):

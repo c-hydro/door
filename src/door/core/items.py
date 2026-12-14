@@ -12,7 +12,6 @@ from d3tools.timestepping import TimeRange, TimeStep
 
 from ._values import freeze_mapping, normalize_names
 from .errors import DataValidationError, RequestValidationError, ResultClosedError
-from .request import DeliveryRepresentation
 
 
 class PublicationState(StrEnum):
@@ -93,7 +92,8 @@ class DataIdentity:
         valid_time: d3tools `TimeStep` or `TimeRange` for which the data is valid.
             Concrete timestep subclasses are preserved.
         publication_state: Provider publication state for the available data.
-        representation: Delivery representation used to construct the payload.
+        temporal_frequency: Optional temporal frequency represented by the payload.
+        aggregations: Variables mapped to temporal aggregations used for the payload.
         product: Optional source-defined dataset family or collection.
         bounds: Optional spatial extent covered by the payload.
         partition: Optional independent spatial partition identifier. Internal request
@@ -103,7 +103,7 @@ class DataIdentity:
 
     Raises:
         DataValidationError: If required names, temporal or spatial types,
-            publication state, representation, or qualifiers are invalid.
+            publication state, temporal selectors, or qualifiers are invalid.
 
     Note:
         Time, bounds, variables, and qualifier containers are defensively copied.
@@ -113,9 +113,8 @@ class DataIdentity:
     variables: Sequence[str]
     valid_time: TimeStep | TimeRange
     publication_state: PublicationState = PublicationState.FINAL
-    representation: DeliveryRepresentation = field(
-        default_factory=DeliveryRepresentation
-    )
+    temporal_frequency: str | None = None
+    aggregations: Mapping[str, str] = field(default_factory=dict)
     product: str | None = None
     bounds: BoundingBox | None = None
     partition: str | None = None
@@ -158,10 +157,38 @@ class DataIdentity:
             raise DataValidationError(
                 "'publication_state' must be a PublicationState"
             )
-        if not isinstance(self.representation, DeliveryRepresentation):
+        if self.temporal_frequency is not None and (
+            not isinstance(self.temporal_frequency, str)
+            or not self.temporal_frequency.strip()
+        ):
             raise DataValidationError(
-                "'representation' must be a DeliveryRepresentation"
+                "'temporal_frequency' must be a non-empty string or None"
             )
+        if self.temporal_frequency is not None:
+            object.__setattr__(
+                self,
+                "temporal_frequency",
+                self.temporal_frequency.strip(),
+            )
+        try:
+            aggregations = freeze_mapping(self.aggregations, "aggregations")
+        except RequestValidationError as error:
+            raise DataValidationError(str(error)) from error
+        if any(
+            not isinstance(method, str) or not method.strip()
+            for method in aggregations.values()
+        ):
+            raise DataValidationError(
+                "'aggregations' values must be non-empty strings"
+            )
+        object.__setattr__(
+            self,
+            "aggregations",
+            freeze_mapping(
+                {key: method.strip() for key, method in aggregations.items()},
+                "aggregations",
+            ),
+        )
 
         if self.bounds is not None:
             if not isinstance(self.bounds, BoundingBox):

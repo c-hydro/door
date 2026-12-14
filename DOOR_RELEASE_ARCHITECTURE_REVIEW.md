@@ -65,7 +65,8 @@ The following pre-architecture work is complete on `architecture_restructure`:
   an import-time GDAL dependency.
 
 The provider-independent `door.core` package now implements requests, delivery
-representations, monitoring and forecast item identity, streaming results, structured
+temporal and spatial capabilities, monitoring and forecast item identity, streaming
+results, structured
 events, typed errors, static source capabilities, the `DataSource` boundary, d3tools
 persistence, and request-based `get_data()` composition. Synthetic adapters prove both
 monitoring and forecast identity without provider access. Real sources and the existing
@@ -682,7 +683,8 @@ DataSource.fetch(request) -> DownloadResult
 ```
 
 The facade is instantiated with default request arguments such as product, variables,
-bounds, delivery representation, qualifiers, and operational options. A call may
+bounds, temporal frequency, aggregations, qualifiers, and operational options. A call
+may
 override supported defaults without mutating the facade or caller-owned mappings. The
 facade resolves the defaults and overrides into a new immutable `DownloadRequest` for
 each operation. This deliberately stays close to the current API, in which
@@ -750,7 +752,8 @@ until a provider is deliberately migrated in Phase 3.
    working for compatibility until source-specific imports are migrated.
 4. **Implement deterministic request construction.** Resolve the normalised runtime
    `TimeRange`, facade defaults, and per-call bounds/options into a fresh
-   `DownloadRequest`. Define explicit merge rules for representation, qualifiers, and
+   `DownloadRequest`. Define explicit merge rules for temporal and spatial selectors,
+   qualifiers, and
    operational options; copy caller containers; never mutate retained defaults. Reject
    unknown or ambiguous options rather than silently losing them. Test defaults,
    overrides, repeated calls, failed validation, and caller-mapping isolation.
@@ -766,7 +769,7 @@ until a provider is deliberately migrated in Phase 3.
    destination writing in the facade.
 7. **Define facade completeness.** Keep the return shape
    `(last_source_available, last_destination_complete)`. Destination completeness is
-   the earliest last output across every required variable, reduction/aggregation,
+   the earliest last output across every required variable, aggregation/aggregation,
    tile/partition, publication state, and identity qualifier used by destination keys;
    if any required case is absent, it is `None`. Provider lookup failures raise rather
    than masquerade as absence. Extract reusable case calculation instead of duplicating
@@ -810,9 +813,10 @@ monitoring `TimeStep` values so each destination `Dataset` applies its own
 `time_signature`.
 
 DOOR retains `source`, `product`, and plural `variables`, augmented by validated identity
-qualifiers and explicit delivery representations. DOOR may perform declared,
-acquisition-coupled delivery transformations such as ERA5 temporal reduction or CDSE
-output partitioning, while general analytical processing remains in DAM. `DataItem`
+qualifiers and explicit temporal and spatial selections. DOOR may perform declared,
+acquisition-coupled delivery transformations such as ERA5 temporal aggregation, while
+general analytical processing remains in DAM. Tiling and independent output partitions
+remain deferred until their persistence semantics are agreed. `DataItem`
 starts in DOOR and may contribute a smaller common abstraction to a later d3tools 3.x
 release only after DOOR, DAM, and DRYES use cases demonstrate that common contract.
 

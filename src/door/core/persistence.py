@@ -143,15 +143,14 @@ def default_dataset_mapping(item: DataItem[Any]) -> Mapping[str, Any]:
     if len(identity.variables) == 1:
         variable = identity.variables[0]
         options["variable"] = variable
-        reduction = identity.representation.reductions.get(variable)
-        if reduction is not None:
-            options["agg_method"] = reduction
+        aggregation = identity.aggregations.get(variable)
+        if aggregation is not None:
+            options["agg_method"] = aggregation
     if identity.partition is not None:
         options["partition"] = identity.partition
     options["publication_state"] = identity.publication_state.value
-    options["representation"] = identity.representation.name
-    if identity.representation.temporal_frequency is not None:
-        options["temporal_frequency"] = identity.representation.temporal_frequency
+    if identity.temporal_frequency is not None:
+        options["temporal_frequency"] = identity.temporal_frequency
 
     if isinstance(identity, MonitoringIdentity):
         options["time"] = identity.valid_time

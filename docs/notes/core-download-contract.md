@@ -1,7 +1,8 @@
 # Core download contract
 
-Status: approved by the maintainer on 2026-12-07; core implementation complete,
-provider and legacy-workflow migration pending.
+Status: approved by the maintainer on 2026-12-07 and revised on 2026-12-14 to replace
+the delivery-representation container with explicit temporal and spatial capabilities;
+provider migration remains pending.
 
 This note resolves the contract-design gate for `DownloadRequest`, `DataItem`,
 `DownloadResult`, source-capability, error, and persistence APIs. The behaviour described
@@ -12,14 +13,15 @@ adapters. No real provider has been migrated to the contract yet.
 
 The provider-independent core now includes:
 
-- immutable request and delivery-representation shells that defensively copy caller
-  selections;
+- immutable requests that defensively copy temporal, spatial, qualifier, and
+  operational selections;
 - monitoring and forecast identity types, explicit ensemble identity, and closeable data
   items;
 - a context-managed, single-pass streaming result that owns staging storage, collects
   absence and warning events, and reports partial progress;
 - typed request, provider, content, lifecycle, and persistence errors;
-- static source, product, qualifier, representation, credential, and support metadata;
+- static source, product, temporal, spatial, qualifier, credential, and support
+  metadata;
 - a `DataSource` boundary that validates before constructing a lazy result;
 - a separate `save_to_d3dataset()` function with partial reports and injectable
   destination mapping; and
@@ -41,7 +43,7 @@ and provider migration also remain pending.
 DOOR owns provider access and acquisition normalisation. This includes discovery,
 transport, decoding, scale and nodata handling, coordinate and unit normalisation,
 requested spatial subsetting, provider-specific mosaicking or splitting, and explicitly
-requested transformations needed to produce a practical delivery representation.
+requested transformations needed to produce a practical output.
 
 Delivery transformations must be deterministic, advertised by the source capabilities,
 requested explicitly, tested, and recorded in item identity and provenance. Examples
@@ -64,15 +66,17 @@ configuration compatibility, and common selection. It is not the complete data i
   define a default product when it has no meaningful product choice.
 - `variables` is plural and may identify one or more variables held coherently in one
   payload.
-- validated qualifiers represent identity dimensions that do not fit the hierarchy,
-  such as resolution, processing version, consolidation level, t-value, vertical level,
-  platform, ensemble member, and spatial partition.
-- the delivery representation identifies transformations such as temporal frequency and
-  reduction method when they affect the meaning or uniqueness of the output.
+- temporal frequency and aggregations are explicit structured selectors because the core
+  uses them for output periods, validation, identity, and persistence;
+- spatial bounds are explicit structured selectors; tiling and output partitioning are
+  deferred until concrete source requirements establish their semantics;
+- validated qualifiers represent source-specific identity dimensions that do not fit
+  those common concepts, such as processing version, consolidation level, t-value,
+  vertical level, platform, or daily disaggregation input.
 
 Qualifiers that affect uniqueness or destination selection must not be hidden in
-free-form metadata. Source capabilities define which qualifiers and representations are
-accepted for each product. Descriptive provider details, quality summaries, and
+free-form metadata. Source capabilities define temporal, spatial, and qualifier support
+for each product. Descriptive provider details, quality summaries, and
 non-identifying provenance may remain metadata.
 
 ## Request cardinality
@@ -113,7 +117,7 @@ Common identity contains at least:
 - a valid period represented with a public d3tools time type;
 - publication state, including preliminary or final state where applicable;
 - spatial extent or partition when it affects uniqueness;
-- delivery representation; and
+- temporal frequency and aggregations; and
 - validated qualifiers.
 
 A forecast item additionally requires issue time, valid period or time, lead time, and
@@ -135,7 +139,7 @@ overlap, not yet available, and deliberately filtered or skipped data.
 A provider-confirmed unpublished slot is an absence event. Failure to contact the
 provider or retrieve supposedly available content is not an absence event. Invalid
 requests or configuration, authentication or authorisation failures, exhausted transport
-retries, unsupported representations, invalid or undecodable content, and programming
+retries, unsupported selections, invalid or undecodable content, and programming
 defects raise typed exceptions.
 
 Successful items may coexist with warnings and expected-absence events. Fatal failures
@@ -182,10 +186,9 @@ contains at least:
 - canonical source key and aliases;
 - support status and monitoring or forecast time model;
 - products, variables, and supported qualifiers;
-- supported delivery representations and reductions;
-- static temporal frequencies and known coverage;
-- static spatial coverage, CRS, and resolutions;
-- spatial-subsetting and output-partition support;
+- `TemporalCapabilities`, including delivered frequencies, defaults, aggregations, and
+  known coverage;
+- `SpatialCapabilities`, including coverage, CRS, resolutions, and subsetting;
 - publication states and ensemble support;
 - credential mechanism; and
 - optional dependency group.

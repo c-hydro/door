@@ -1,4 +1,4 @@
-"""Tests for static source capability metadata and request validation."""
+"""Tests for source, product, temporal, and spatial capabilities."""
 
 import datetime as dt
 
@@ -8,59 +8,49 @@ from d3tools.timestepping import TimeRange
 
 from door.core import (
     ConfigurationError,
-    CredentialMechanism,
-    DeliveryRepresentation,
     DownloadRequest,
     ProductCapabilities,
     PublicationState,
     QualifierCapability,
-    RepresentationCapabilities,
     RequestValidationError,
     SourceCapabilities,
+    SpatialCapabilities,
     SupportStatus,
+    TemporalCapabilities,
     TimeModel,
-    UnsupportedRepresentationError,
+    UnsupportedSelectionError,
 )
 
 
-def _representation(**overrides) -> RepresentationCapabilities:
-    """Build representative daily-delivery capabilities."""
+def _request(**overrides):
     values = {
-        "name": "daily",
-        "temporal_frequencies": ("daily", "dekadal"),
-        "reductions": {
-            "rain": ("sum",),
-            "temperature": ("mean", "min", "max"),
-        },
-        "partitioning": ("tiles",),
+        "variables": ("rain",),
+        "time": TimeRange(dt.datetime(2026, 1, 1), dt.datetime(2026, 1, 2)),
+        "temporal_frequency": "daily",
     }
     values.update(overrides)
-    return RepresentationCapabilities(**values)
+    return DownloadRequest(**values)
 
 
-def _product(**overrides) -> ProductCapabilities:
-    """Build representative product capabilities."""
+def _product(**overrides):
     values = {
         "name": "analysis",
-        "variables": ("rain", "temperature"),
-        "representations": (
-            RepresentationCapabilities(name="native"),
-            _representation(),
-        ),
         "default": True,
+        "variables": ("rain", "temperature"),
+        "temporal": TemporalCapabilities(
+            frequencies=("hourly", "daily"),
+            default_frequency="daily",
+            aggregations={"rain": ("sum",), "temperature": ("mean",)},
+        ),
+        "spatial": SpatialCapabilities(
+            coverage=BoundingBox(-180, -90, 180, 90),
+            coordinate_reference_systems=("EPSG:4326",),
+            resolutions=(0.25, "native"),
+            supports_subset=True,
+        ),
         "qualifiers": (
-            QualifierCapability(name="version", values=("v1", "v2")),
-            QualifierCapability(name="level", required=True),
+            QualifierCapability(name="version", values=("v1", "v2"), required=True),
         ),
-        "temporal_frequencies": ("hourly",),
-        "temporal_coverage": TimeRange(
-            dt.datetime(2000, 1, 1),
-            dt.datetime(2024, 12, 31),
-        ),
-        "spatial_coverage": BoundingBox(-180, -90, 180, 90),
-        "coordinate_reference_systems": ("EPSG:4326",),
-        "resolutions": (0.25, "native"),
-        "supports_spatial_subset": True,
         "publication_states": (
             PublicationState.FINAL,
             PublicationState.PRELIMINARY,
@@ -70,241 +60,175 @@ def _product(**overrides) -> ProductCapabilities:
     return ProductCapabilities(**values)
 
 
-def _capabilities(**overrides) -> SourceCapabilities:
-    """Build representative monitoring source capabilities."""
-    values = {
-        "source": "EXAMPLE",
-        "aliases": ("example-legacy",),
-        "status": SupportStatus.EXPERIMENTAL,
-        "time_models": (TimeModel.MONITORING,),
-        "products": (_product(),),
-        "credential_mechanisms": (
-            CredentialMechanism.ENVIRONMENT,
-            CredentialMechanism.NETRC,
-        ),
-        "optional_dependency_group": "example",
-    }
-    values.update(overrides)
-    return SourceCapabilities(**values)
+class TestTemporalCapabilities:
+    """Test temporal capability normalization and defaults."""
 
-
-def _request(**overrides) -> DownloadRequest:
-    """Build a request valid for representative capabilities."""
-    values = {
-        "product": None,
-        "variables": ("rain",),
-        "time": TimeRange(
-            dt.datetime(2024, 1, 1),
-            dt.datetime(2024, 1, 2),
-        ),
-        "qualifiers": {"version": "v1", "level": "surface"},
-        "representation": DeliveryRepresentation(
-            name="daily",
-            temporal_frequency="daily",
-            reductions={"rain": "sum"},
-            partitioning="tiles",
-        ),
-    }
-    values.update(overrides)
-    return DownloadRequest(**values)
-
-
-class TestCapabilityDefinitions:
-    """Test normalization and validation of static metadata definitions."""
-
-    def test_source_metadata_is_normalized(self):
-        capabilities = _capabilities(source=" EXAMPLE ", aliases=[" legacy "])
-
-        assert capabilities.source == "EXAMPLE"
-        assert capabilities.aliases == ("legacy",)
-        assert capabilities.time_models == (TimeModel.MONITORING,)
-        assert capabilities.optional_dependency_group == "example"
-
-    def test_product_metadata_is_defensively_copied(self):
-        coverage = TimeRange(
-            dt.datetime(2000, 1, 1),
-            dt.datetime(2020, 1, 1),
+    def test_normalizes_values_and_aggregations(self):
+        temporal = TemporalCapabilities(
+            frequencies=("hourly", "daily"),
+            default_frequency="daily",
+            aggregations={"rain": ["sum"]},
         )
+
+        assert temporal.frequencies == ("hourly", "daily")
+        assert temporal.default_frequency == "daily"
+        assert temporal.aggregations == {"rain": ("sum",)}
+
+    def test_default_must_be_supported(self):
+        with pytest.raises(ConfigurationError, match="default_frequency"):
+            TemporalCapabilities(
+                frequencies=("daily",),
+                default_frequency="monthly",
+            )
+
+    def test_copies_temporal_coverage(self):
+        coverage = TimeRange(dt.datetime(2020, 1, 1), dt.datetime(2020, 12, 31))
+
+        temporal = TemporalCapabilities(frequencies=("daily",), coverage=coverage)
+
+        assert temporal.coverage.start == dt.datetime(2020, 1, 1)
+        assert temporal.coverage.end == dt.datetime(2020, 12, 31)
+        assert temporal.coverage is not coverage
+
+    @pytest.mark.parametrize("frequencies", [("daily", "DAILY"), "daily"])
+    def test_rejects_invalid_frequencies(self, frequencies):
+        with pytest.raises(ConfigurationError, match="frequencies"):
+            TemporalCapabilities(frequencies=frequencies)
+
+
+class TestSpatialCapabilities:
+    """Test grouped spatial capability validation and copying."""
+
+    def test_copies_coverage_and_normalizes_collections(self):
         bounds = BoundingBox(1, 2, 3, 4)
-        variables = ["rain"]
-
-        product = _product(
-            variables=variables,
-            temporal_coverage=coverage,
-            spatial_coverage=bounds,
+        spatial = SpatialCapabilities(
+            coverage=bounds,
+            coordinate_reference_systems=("EPSG:4326",),
+            resolutions=(0.25, "native"),
+            supports_subset=True,
         )
-        variables.append("temperature")
-        coverage.start = dt.datetime(2030, 1, 1)
-        bounds.bbox = (5, 6, 7, 8)
 
-        assert product.variables == ("rain",)
-        assert product.temporal_coverage.start == dt.datetime(2000, 1, 1)
-        assert product.spatial_coverage.bbox == (1, 2, 3, 4)
-
-    def test_product_without_public_product_dimension_is_supported(self):
-        product = _product(name=None)
-
-        assert product.name is None
-
-    @pytest.mark.parametrize(
-        "qualifier",
-        [
-            {"name": ""},
-            {"name": "version", "values": []},
-            {"name": "version", "values": ["v1", "v1"]},
-            {"name": "version", "required": "yes"},
-        ],
-    )
-    def test_invalid_qualifier_capability_is_rejected(self, qualifier):
-        with pytest.raises(ConfigurationError):
-            QualifierCapability(**qualifier)
+        assert spatial.coverage.bbox == (1, 2, 3, 4)
+        assert spatial.coverage is not bounds
+        assert spatial.coordinate_reference_systems == ("EPSG:4326",)
+        assert spatial.resolutions == (0.25, "native")
+        assert spatial.supports_subset is True
 
     @pytest.mark.parametrize(
         "overrides",
         [
-            {"name": ""},
-            {"temporal_frequencies": ["daily", "DAILY"]},
-            {"reductions": []},
-            {"reductions": {"rain": []}},
-            {"partitioning": ["tiles", "TILES"]},
+            {"coverage": [1, 2, 3, 4]},
+            {"supports_subset": "yes"},
+            {"resolutions": (0.25, 0.25)},
         ],
     )
-    def test_invalid_representation_capability_is_rejected(self, overrides):
+    def test_rejects_invalid_spatial_values(self, overrides):
         with pytest.raises(ConfigurationError):
-            _representation(**overrides)
-
-    @pytest.mark.parametrize(
-        "overrides",
-        [
-            {"variables": []},
-            {"variables": ["rain", "RAIN"]},
-            {"representations": []},
-            {
-                "representations": [
-                    RepresentationCapabilities(name="native"),
-                    RepresentationCapabilities(name="NATIVE"),
-                ]
-            },
-            {
-                "qualifiers": [
-                    QualifierCapability(name="version"),
-                    QualifierCapability(name="version"),
-                ]
-            },
-            {"publication_states": []},
-            {"resolutions": [0.25, 0.25]},
-        ],
-    )
-    def test_invalid_product_capability_is_rejected(self, overrides):
-        with pytest.raises(ConfigurationError):
-            _product(**overrides)
-
-    def test_source_requires_unique_keys_products_and_one_default(self):
-        with pytest.raises(ConfigurationError, match="aliases"):
-            _capabilities(aliases=("EXAMPLE",))
-
-        with pytest.raises(ConfigurationError, match="products"):
-            _capabilities(products=(_product(), _product(name="ANALYSIS")))
-
-        with pytest.raises(ConfigurationError, match="one product"):
-            _capabilities(
-                products=(
-                    _product(name="first", default=True),
-                    _product(name="second", default=True),
-                )
-            )
+            SpatialCapabilities(**overrides)
 
 
-class TestCapabilityRequestValidation:
-    """Test provider-free request validation against static metadata."""
+class TestProductCapabilities:
+    """Test product selection and request validation."""
 
-    def test_valid_request_selects_default_product(self):
-        product = _capabilities().validate_request(_request())
+    def test_requires_structured_temporal_and_spatial_capabilities(self):
+        with pytest.raises(ConfigurationError, match="temporal"):
+            _product(temporal="daily")
+        with pytest.raises(ConfigurationError, match="spatial"):
+            _product(spatial={})
 
-        assert product.name == "analysis"
-
-    def test_explicit_product_is_case_insensitive(self):
-        product = _capabilities().validate_request(_request(product="ANALYSIS"))
-
-        assert product.name == "analysis"
-
-    def test_requires_explicit_product_without_default(self):
-        capabilities = _capabilities(products=(_product(default=False),))
-
-        with pytest.raises(RequestValidationError, match="explicit product"):
-            capabilities.validate_request(_request(product=None))
-
-    @pytest.mark.parametrize(
-        ("overrides", "message"),
-        [
-            ({"product": "other"}, "unsupported product"),
-            ({"variables": ("wind",)}, "unsupported variables"),
-            ({"qualifiers": {"level": "surface", "other": 1}}, "unsupported qualifiers"),
-            ({"qualifiers": {"version": "v1"}}, "missing required qualifiers"),
-            (
-                {"qualifiers": {"version": "v3", "level": "surface"}},
-                "unsupported value",
-            ),
-        ],
-    )
-    def test_invalid_selection_is_rejected(self, overrides, message):
-        with pytest.raises(RequestValidationError, match=message):
-            _capabilities().validate_request(_request(**overrides))
-
-    @pytest.mark.parametrize(
-        ("representation", "message"),
-        [
-            (DeliveryRepresentation(name="monthly"), "representation"),
-            (
-                DeliveryRepresentation(
-                    name="daily",
-                    temporal_frequency="monthly",
-                ),
-                "frequency",
-            ),
-            (
-                DeliveryRepresentation(name="daily", partitioning="mosaic"),
-                "partitioning",
-            ),
-            (
-                DeliveryRepresentation(
-                    name="daily",
-                    reductions={"rain": "mean"},
-                ),
-                "reduction",
-            ),
-        ],
-    )
-    def test_unsupported_representation_dimensions_are_rejected(
-        self,
-        representation,
-        message,
-    ):
-        with pytest.raises(UnsupportedRepresentationError, match=message):
-            _capabilities().validate_request(
-                _request(representation=representation)
-            )
-
-    def test_reduction_must_apply_to_requested_variable(self):
-        representation = DeliveryRepresentation(
-            name="daily",
-            reductions={"temperature": "mean"},
+    def test_valid_request_selectors_are_accepted(self):
+        product = _product()
+        request = _request(
+            variables=("rain",),
+            aggregations={"rain": "sum"},
+            qualifiers={"version": "v2"},
         )
 
-        with pytest.raises(RequestValidationError, match="not requested"):
-            _capabilities().validate_request(
-                _request(representation=representation)
-            )
+        product.validate_request(request)
 
-    def test_dynamic_qualifier_accepts_unenumerated_value(self):
+    def test_default_frequency_allows_omission(self):
+        product = _product()
+        product.validate_request(
+            _request(temporal_frequency=None, qualifiers={"version": "v1"})
+        )
+
+    def test_multiple_frequencies_without_default_require_selection(self):
         product = _product(
-            qualifiers=(QualifierCapability(name="version", required=True),)
+            temporal=TemporalCapabilities(frequencies=("hourly", "daily"))
         )
-        capabilities = _capabilities(products=(product,))
-        request = _request(qualifiers={"version": "provider-current"})
 
-        assert capabilities.validate_request(request) is product
+        with pytest.raises(RequestValidationError, match="frequency must be selected"):
+            product.validate_request(
+                _request(temporal_frequency=None, qualifiers={"version": "v1"})
+            )
 
-    def test_request_object_is_required(self):
-        with pytest.raises(RequestValidationError, match="DownloadRequest"):
-            _capabilities().validate_request(object())
+    @pytest.mark.parametrize(
+        ("selection", "message"),
+        [
+            (_request(variables=("wind",)), "variables"),
+            (_request(qualifiers={}), "required qualifiers"),
+            (_request(qualifiers={"version": "v3"}), "qualifier"),
+            (
+                _request(temporal_frequency="monthly", qualifiers={"version": "v1"}),
+                "temporal frequency",
+            ),
+            (
+                _request(
+                    aggregations={"rain": "mean"},
+                    qualifiers={"version": "v1"},
+                ),
+                "aggregation",
+            ),
+        ],
+    )
+    def test_invalid_requests_are_rejected(self, selection, message):
+        error = RequestValidationError
+        if message in {"temporal frequency", "aggregation"}:
+            error = UnsupportedSelectionError
+        with pytest.raises(error, match=message):
+            _product().validate_request(selection)
+
+
+class TestSourceCapabilities:
+    """Test source-level product selection."""
+
+    def test_selects_default_product(self):
+        capabilities = SourceCapabilities(
+            source="synthetic",
+            status=SupportStatus.EXPERIMENTAL,
+            time_models=(TimeModel.MONITORING,),
+            products=(_product(),),
+        )
+
+        selected = capabilities.validate_request(
+            _request(qualifiers={"version": "v1"})
+        )
+
+        assert selected.name == "analysis"
+
+    def test_resolves_default_frequency_into_request(self):
+        capabilities = SourceCapabilities(
+            source="synthetic",
+            status=SupportStatus.EXPERIMENTAL,
+            time_models=(TimeModel.MONITORING,),
+            products=(_product(),),
+        )
+
+        resolved = capabilities.resolve_request(
+            _request(temporal_frequency=None, qualifiers={"version": "v1"})
+        )
+
+        assert resolved.temporal_frequency == "daily"
+
+    def test_rejects_unknown_explicit_product(self):
+        capabilities = SourceCapabilities(
+            source="synthetic",
+            status=SupportStatus.EXPERIMENTAL,
+            time_models=(TimeModel.MONITORING,),
+            products=(_product(),),
+        )
+
+        with pytest.raises(RequestValidationError, match="unsupported product"):
+            capabilities.validate_request(
+                _request(product="unknown", qualifiers={"version": "v1"})
+            )

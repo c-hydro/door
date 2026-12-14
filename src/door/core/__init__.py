@@ -4,9 +4,10 @@ from .capabilities import (
     CredentialMechanism,
     ProductCapabilities,
     QualifierCapability,
-    RepresentationCapabilities,
     SourceCapabilities,
+    SpatialCapabilities,
     SupportStatus,
+    TemporalCapabilities,
     TimeModel,
 )
 from .completeness import destination_cases
@@ -26,6 +27,7 @@ from .errors import (
     ResultStateError,
     TransportError,
     UnsupportedRepresentationError,
+    UnsupportedSelectionError,
 )
 from .items import (
     DataIdentity,
@@ -45,7 +47,7 @@ from .persistence import (
     save_to_d3dataset,
 )
 from .registry import DataSourceRegistry, data_source_registry
-from .request import DeliveryRepresentation, DownloadRequest
+from .request import DownloadRequest
 from .result import (
     AbsenceEvent,
     AbsenceReason,
@@ -72,7 +74,6 @@ __all__ = [
     "DecodeError",
     "DataIdentity",
     "DataItem",
-    "DeliveryRepresentation",
     "DownloadContext",
     "DownloadRequest",
     "DownloadResult",
@@ -91,7 +92,7 @@ __all__ = [
     "ProviderError",
     "PublicationState",
     "QualifierCapability",
-    "RepresentationCapabilities",
+    "SpatialCapabilities",
     "RequestValidationError",
     "ResultClosedError",
     "ResultEvent",
@@ -99,9 +100,11 @@ __all__ = [
     "SourceCapabilities",
     "SourceAdapter",
     "SupportStatus",
+    "TemporalCapabilities",
     "TimeModel",
     "TransportError",
     "UnsupportedRepresentationError",
+    "UnsupportedSelectionError",
     "WarningEvent",
     "default_dataset_mapping",
     "destination_cases",

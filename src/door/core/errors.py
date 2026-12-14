@@ -13,8 +13,12 @@ class RequestValidationError(DOORError):
     """Raised when a download request is invalid for the selected source."""
 
 
-class UnsupportedRepresentationError(RequestValidationError):
-    """Raised when a source cannot produce the requested representation."""
+class UnsupportedSelectionError(RequestValidationError):
+    """Raised when a source cannot produce a requested output selection."""
+
+
+# Compatibility alias retained while pre-release callers adopt the clearer name.
+UnsupportedRepresentationError = UnsupportedSelectionError
 
 
 class ProviderError(DOORError):

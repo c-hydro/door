@@ -10,7 +10,6 @@ from door.core import (
     DataIdentity,
     DataItem,
     DataValidationError,
-    DeliveryRepresentation,
     EnsembleIdentity,
     EnsembleKind,
     ForecastDataItem,
@@ -117,7 +116,7 @@ class TestDataIdentity:
             variables=[" rain ", " temperature "],
             partition=" west ",
             publication_state=PublicationState.PRELIMINARY,
-            representation=DeliveryRepresentation(name="daily"),
+            temporal_frequency="daily",
         )
 
         assert identity.source == "example"
@@ -125,7 +124,7 @@ class TestDataIdentity:
         assert identity.variables == ("rain", "temperature")
         assert identity.partition == "west"
         assert identity.publication_state is PublicationState.PRELIMINARY
-        assert identity.representation.name == "daily"
+        assert identity.temporal_frequency == "daily"
 
     def test_product_and_partition_may_be_omitted(self):
         identity = _monitoring_identity(product=None, partition=None)
@@ -188,7 +187,7 @@ class TestDataIdentity:
         ("field", "value", "message"),
         [
             ("publication_state", "final", "PublicationState"),
-            ("representation", "native", "DeliveryRepresentation"),
+            ("temporal_frequency", 1, "temporal_frequency"),
             ("bounds", (1, 2, 3, 4), "BoundingBox"),
             ("qualifiers", [], "qualifiers"),
         ],

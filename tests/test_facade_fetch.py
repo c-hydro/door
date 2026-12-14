@@ -12,9 +12,9 @@ from door.core import (
     DownloadResult,
     ProductCapabilities,
     ProviderError,
-    RepresentationCapabilities,
     SourceCapabilities,
     SupportStatus,
+    TemporalCapabilities,
     TimeModel,
 )
 
@@ -29,7 +29,7 @@ class _RecordingSource(DataSource):
                 name=None,
                 default=True,
                 variables=("rain",),
-                representations=(RepresentationCapabilities(name="native"),),
+                temporal=TemporalCapabilities(frequencies=()),
             ),
         ),
     )
@@ -57,7 +57,7 @@ def _time_range():
     return TimeRange(dt.datetime(2024, 1, 1), dt.datetime(2024, 1, 2))
 
 
-def test_fetch_passes_the_exact_built_request_to_selected_source(monkeypatch):
+def test_fetch_passes_request_unchanged_when_no_defaults_are_declared(monkeypatch):
     facade = _facade()
     expected = facade.build_request(_time_range(), options={"timeout": 30})
     monkeypatch.setattr(facade, "build_request", lambda *args, **kwargs: expected)
@@ -65,7 +65,10 @@ def test_fetch_passes_the_exact_built_request_to_selected_source(monkeypatch):
     result = facade.fetch(_time_range(), options={"timeout": 30})
     source = facade._resolve_data_source()
 
-    assert source.requests == [expected]
+    assert len(source.requests) == 1
+    assert source.requests[0].temporal_frequency is None
+    assert source.requests[0].variables == expected.variables
+    assert source.requests[0].options == expected.options
     assert source.requests[0] is expected
     assert isinstance(result, DownloadResult)
 

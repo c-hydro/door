@@ -8,9 +8,9 @@ from door.core import (
     DataSourceRegistry,
     DownloadResult,
     ProductCapabilities,
-    RepresentationCapabilities,
     SourceCapabilities,
     SupportStatus,
+    TemporalCapabilities,
     TimeModel,
 )
 
@@ -26,7 +26,7 @@ def _capabilities(source="SYNTHETIC", aliases=("synthetic-alias",)):
                 name=None,
                 default=True,
                 variables=("rain",),
-                representations=(RepresentationCapabilities(name="native"),),
+                temporal=TemporalCapabilities(frequencies=()),
             ),
         ),
     )

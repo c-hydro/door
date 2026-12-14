@@ -11,13 +11,13 @@ from door.base_downloaders import DOORDownloader
 from door.core import (
     DataSource,
     DataSourceRegistry,
-    DeliveryRepresentation,
     DownloadResult,
     ProductCapabilities,
-    RepresentationCapabilities,
     RequestValidationError,
     SourceCapabilities,
+    SpatialCapabilities,
     SupportStatus,
+    TemporalCapabilities,
     TimeModel,
 )
 
@@ -32,15 +32,12 @@ class _SyntheticSource(DataSource):
                 name="analysis",
                 default=True,
                 variables=("rain", "temperature"),
-                representations=(
-                    RepresentationCapabilities(name="native"),
-                    RepresentationCapabilities(
-                        name="daily",
-                        temporal_frequencies=("daily",),
-                        reductions={"rain": ("sum",)},
-                    ),
+                temporal=TemporalCapabilities(
+                    frequencies=("hourly", "daily"),
+                    default_frequency="hourly",
+                    aggregations={"rain": ("sum",)},
                 ),
-                supports_spatial_subset=True,
+                spatial=SpatialCapabilities(supports_subset=True),
             ),
         ),
     )
@@ -59,7 +56,7 @@ def facade():
         product="analysis",
         variables=["rain"],
         bounds=BoundingBox(0, 1, 2, 3),
-        representation={"name": "native"},
+        temporal_frequency="hourly",
         qualifiers={"version": "v1"},
         options={"retry": 2, "headers": {"accept": "netcdf"}},
     )
@@ -77,7 +74,7 @@ def test_defaults_build_a_fresh_immutable_request(facade):
     assert first.product == "analysis"
     assert first.variables == ("rain",)
     assert first.bounds.bbox == (0, 1, 2, 3)
-    assert first.representation == DeliveryRepresentation(name="native")
+    assert first.temporal_frequency == "hourly"
     assert first.qualifiers == {"version": "v1"}
     assert first.options == {"retry": 2, "headers": {"accept": "netcdf"}}
 
@@ -85,18 +82,13 @@ def test_defaults_build_a_fresh_immutable_request(facade):
 def test_call_overrides_replace_scalars_and_merge_mappings(facade):
     qualifiers = {"version": "v2", "level": "surface"}
     options = {"retry": 5, "timeout": 30}
-    representation = {
-        "name": "daily",
-        "temporal_frequency": "daily",
-        "reductions": {"rain": "sum"},
-    }
-
     request = facade.build_request(
         _time_range(),
         BoundingBox(10, 11, 12, 13),
         product=None,
         variables=["temperature"],
-        representation=representation,
+        temporal_frequency="daily",
+        aggregations={"rain": "sum"},
         qualifiers=qualifiers,
         options=options,
     )
@@ -104,6 +96,8 @@ def test_call_overrides_replace_scalars_and_merge_mappings(facade):
     assert request.product is None
     assert request.variables == ("temperature",)
     assert request.bounds.bbox == (10, 11, 12, 13)
+    assert request.temporal_frequency == "daily"
+    assert request.aggregations == {"rain": "sum"}
     assert request.qualifiers == {"version": "v2", "level": "surface"}
     assert request.options == {
         "retry": 5,

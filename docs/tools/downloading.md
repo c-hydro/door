@@ -22,6 +22,7 @@ downloader = DOORDownloader(
     source_registry=registry,
     product="analysis",
     variables=("precipitation",),
+    temporal_frequency="daily",
     bounds=[-10, 35, 30, 55],
     qualifiers={"version": "v1"},
     options={"timeout": 30},
@@ -67,20 +68,17 @@ as `mapper=` during facade construction. Persistence failures expose their parti
 ## Defaults and call overrides
 
 `build_request()` is available when an application needs to inspect the exact provider
-request. Product, variables, representation, and bounds supplied for a call replace
-their facade defaults. Qualifier and operational-option mappings merge by key, with call
-values taking precedence. Inputs are copied, and neither successful nor failed calls
-mutate retained defaults.
+request. Product, variables, temporal frequency, and bounds supplied for a call replace
+their facade defaults. Aggregation, qualifier, and operational-option
+mappings merge by key, with call values taking precedence. Inputs are copied, and
+neither successful nor failed calls mutate retained defaults.
 
 ```python
 request = downloader.build_request(
     time_range,
     space_bounds=[0, 40, 20, 50],
-    representation={
-        "name": "daily",
-        "temporal_frequency": "daily",
-        "reductions": {"precipitation": "sum"},
-    },
+    temporal_frequency="daily",
+    aggregations={"precipitation": "sum"},
     qualifiers={"version": "v2"},
     options={"timeout": 60},
 )

@@ -6,9 +6,9 @@ from door.core import (
     DataSourceRegistry,
     DownloadResult,
     ProductCapabilities,
-    RepresentationCapabilities,
     SourceCapabilities,
     SupportStatus,
+    TemporalCapabilities,
     TimeModel,
 )
 
@@ -24,7 +24,7 @@ class _SyntheticSource(DataSource):
                 name=None,
                 default=True,
                 variables=("rain",),
-                representations=(RepresentationCapabilities(name="native"),),
+                temporal=TemporalCapabilities(frequencies=()),
             ),
         ),
     )

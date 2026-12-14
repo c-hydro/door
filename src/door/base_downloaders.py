@@ -19,7 +19,7 @@ from .core.completeness import destination_cases
 from .core.errors import ProviderError, RequestValidationError
 from .core.persistence import DatasetItemMapper, save_to_d3dataset
 from .core.registry import DataSourceRegistry, data_source_registry
-from .core.request import DeliveryRepresentation, DownloadRequest
+from .core.request import DownloadRequest
 from .core.result import DownloadResult
 from .core.source import DataSource
 from .utils import HTTPTransport
@@ -950,7 +950,8 @@ class DOORDownloader:
         variables: Sequence[str] | None = None,
         bounds: sp.BoundingBox | list[float] | tuple[float] | Dataset | str | None = None,
         destination: Dataset | Mapping | str | None = None,
-        representation=None,
+        temporal_frequency: str | None = None,
+        aggregations: Mapping | None = None,
         qualifiers: Mapping | None = None,
         options: Mapping | None = None,
         mapper: DatasetItemMapper | None = None,
@@ -965,8 +966,8 @@ class DOORDownloader:
             variables: Optional variables retained as request defaults.
             bounds: Optional spatial bounds retained as a request default.
             destination: Optional d3tools destination used by persistence calls.
-            representation: Optional delivery representation retained as a request
-                default.
+            temporal_frequency: Optional output frequency retained as a request default.
+            aggregations: Optional variable-to-aggregation defaults.
             qualifiers: Optional identity qualifier defaults.
             options: Optional operational option defaults.
             mapper: Optional item-to-destination mapping used by `get_data()`.
@@ -987,12 +988,15 @@ class DOORDownloader:
         self._contract_source = self._data_source_registry.canonical_source(source)
         if qualifiers is not None and not isinstance(qualifiers, Mapping):
             raise TypeError("'qualifiers' must be a mapping or None")
+        if aggregations is not None and not isinstance(aggregations, Mapping):
+            raise TypeError("'aggregations' must be a mapping or None")
         if options is not None and not isinstance(options, Mapping):
             raise TypeError("'options' must be a mapping or None")
         self._request_defaults = {
             "product": product,
             "variables": self._copy_option_value(variables),
-            "representation": self._copy_option_value(representation),
+            "temporal_frequency": temporal_frequency,
+            "aggregations": self._copy_option_value(aggregations or {}),
             "qualifiers": self._copy_option_value(qualifiers or {}),
             "options": self._copy_option_value(options or {}),
         }
@@ -1124,7 +1128,8 @@ class DOORDownloader:
         *,
         product=_UNSET,
         variables=_UNSET,
-        representation=_UNSET,
+        temporal_frequency=_UNSET,
+        aggregations: Mapping | None = None,
         qualifiers: Mapping | None = None,
         options: Mapping | None = None,
     ) -> DownloadRequest:
@@ -1139,7 +1144,8 @@ class DOORDownloader:
             space_bounds: Optional call-specific bounds.
             product: Optional call-specific product, including an explicit `None`.
             variables: Optional call-specific variable sequence.
-            representation: Delivery representation object or construction mapping.
+            temporal_frequency: Optional call-specific output frequency.
+            aggregations: Temporal aggregation overrides merged by variable.
             qualifiers: Identity qualifier overrides.
             options: Operational option overrides.
 
@@ -1165,23 +1171,20 @@ class DOORDownloader:
         )
         if selected_variables is None:
             raise RequestValidationError("'variables' must be configured")
-        selected_representation = (
-            self._request_defaults["representation"]
-            if representation is _UNSET
-            else representation
+        selected_frequency = (
+            self._request_defaults["temporal_frequency"]
+            if temporal_frequency is _UNSET
+            else temporal_frequency
         )
-        if selected_representation is None:
-            selected_representation = DeliveryRepresentation()
-        elif isinstance(selected_representation, Mapping):
-            selected_representation = DeliveryRepresentation(
-                **dict(selected_representation)
-            )
         return DownloadRequest(
             product=selected_product,
             variables=self._copy_option_value(selected_variables),
             time=normalized_time,
             bounds=bounds,
-            representation=selected_representation,
+            temporal_frequency=selected_frequency,
+            aggregations=self._merge_request_mapping(
+                "aggregations", self._request_defaults["aggregations"], aggregations
+            ),
             qualifiers=self._merge_request_mapping(
                 "qualifiers", self._request_defaults["qualifiers"], qualifiers
             ),
@@ -1197,7 +1200,8 @@ class DOORDownloader:
         *,
         product=_UNSET,
         variables=_UNSET,
-        representation=_UNSET,
+        temporal_frequency=_UNSET,
+        aggregations: Mapping | None = None,
         qualifiers: Mapping | None = None,
         options: Mapping | None = None,
     ) -> DownloadResult:
@@ -1208,7 +1212,8 @@ class DOORDownloader:
             space_bounds: Optional call-specific bounds.
             product: Optional call-specific product, including an explicit `None`.
             variables: Optional call-specific variable sequence.
-            representation: Delivery representation object or construction mapping.
+            temporal_frequency: Optional call-specific output frequency.
+            aggregations: Temporal aggregation overrides merged by variable.
             qualifiers: Identity qualifier overrides.
             options: Operational option overrides.
 
@@ -1217,7 +1222,8 @@ class DOORDownloader:
 
         Raises:
             RequestValidationError: If request or capability validation fails.
-            UnsupportedRepresentationError: If the representation is unsupported.
+            UnsupportedSelectionError: If temporal or spatial selectors are
+                unsupported.
             ProviderError: If the provider fails while preparing the result.
 
         Note:
@@ -1228,7 +1234,8 @@ class DOORDownloader:
             space_bounds,
             product=product,
             variables=variables,
-            representation=representation,
+            temporal_frequency=temporal_frequency,
+            aggregations=aggregations,
             qualifiers=qualifiers,
             options=options,
         )
@@ -1284,7 +1291,9 @@ class DOORDownloader:
         source = self._resolve_data_source()
         last_ts_input = source.get_last_published_ts()
         availability_range = ts.TimeRange(last_ts_input.start, last_ts_input.end)
-        request = self.build_request(availability_range)
+        request = source.source_capabilities().resolve_request(
+            self.build_request(availability_range)
+        )
         if not hasattr(self, "destination"):
             raise ValueError("No destination specified")
         outputs = [

@@ -57,12 +57,12 @@ class DataSource(ABC):
         Raises:
             ConfigurationError: If subclass capabilities are missing or malformed.
             RequestValidationError: If static capabilities reject request selectors.
-            UnsupportedRepresentationError: If delivery representation is unsupported.
+            UnsupportedSelectionError: If an output selection is unsupported.
             TypeError: If the subclass returns something other than `DownloadResult`.
             ProviderError: Any provider failure raised while the subclass prepares the
                 result. Provider work should normally occur later during result use.
         """
-        self.source_capabilities().validate_request(request)
+        request = self.source_capabilities().resolve_request(request)
         result = self._fetch(request)
         if not isinstance(result, DownloadResult):
             raise TypeError(
@@ -95,7 +95,7 @@ class DataSource(ABC):
             ConfigurationError: If capabilities or persistence configuration are
                 invalid.
             RequestValidationError: If static capabilities reject request selectors.
-            UnsupportedRepresentationError: If delivery representation is unsupported.
+            UnsupportedSelectionError: If an output selection is unsupported.
             ProviderError: If provider access, transport, or content processing fails.
             PersistenceError: If item mapping, writing, or payload cleanup fails.
         """

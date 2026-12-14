@@ -17,6 +17,7 @@ from door.core import (
     ResultStateError,
     TransportError,
     UnsupportedRepresentationError,
+    UnsupportedSelectionError,
 )
 
 
@@ -34,6 +35,7 @@ from door.core import (
         ResultStateError,
         TransportError,
         UnsupportedRepresentationError,
+        UnsupportedSelectionError,
     ],
 )
 def test_all_public_contract_errors_share_door_base(error_type):
@@ -62,9 +64,11 @@ def test_content_errors_share_content_base(error_type):
     assert issubclass(error_type, DataContentError)
 
 
-def test_unsupported_representation_is_a_request_validation_error():
-    """An unsupported delivery representation is invalid before retrieval."""
+def test_unsupported_selection_is_a_request_validation_error():
+    """An unsupported output selection is invalid before retrieval."""
+    assert issubclass(UnsupportedSelectionError, RequestValidationError)
     assert issubclass(UnsupportedRepresentationError, RequestValidationError)
+    assert UnsupportedRepresentationError is UnsupportedSelectionError
 
 
 def test_closed_result_error_is_also_a_runtime_error():

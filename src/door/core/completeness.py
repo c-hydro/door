@@ -40,15 +40,11 @@ def destination_cases(
     common = dict(request.qualifiers)
     if request.product is not None:
         common["product"] = request.product
-    common["representation"] = request.representation.name
-    if request.representation.temporal_frequency is not None:
-        common["temporal_frequency"] = request.representation.temporal_frequency
-    if request.representation.partitioning is not None:
-        common["partitioning"] = request.representation.partitioning
-
+    if request.temporal_frequency is not None:
+        common["temporal_frequency"] = request.temporal_frequency
     cases = []
     for variable in request.variables:
-        aggregation = request.representation.reductions.get(
+        aggregation = request.aggregations.get(
             variable,
             "__agg_method__",
         )

@@ -1,5 +1,10 @@
 # Phase 2 implementation status
 
+The request and capability terminology in this status was revised on 2026-12-14:
+explicit `TemporalCapabilities` and `SpatialCapabilities` replace the former delivery
+representation container. The facade now exposes temporal frequency and aggregations
+directly; tiling and output partitioning remain deferred.
+
 Phase 2 connects the provider-independent core contract to the public
 `DOORDownloader` facade and the existing d3tools workflow shape. Work is split into
 small commits that preserve the legacy provider lifecycle until individual sources are
@@ -14,8 +19,8 @@ result item identities retain their source provenance.
 
 Removing the field also removes source matching from
 `SourceCapabilities.validate_request()`: a request reaching that method is already
-bound to the selected source. Product, variable, qualifier, representation, temporal,
-and spatial validation remain provider-independent and unchanged.
+bound to the selected source. Product, variable, qualifier, temporal, and spatial
+validation remain provider-independent.
 
 ## Provider-independent source registry
 
@@ -32,7 +37,7 @@ facade and providers migrate incrementally.
 ## Facade construction seam
 
 `DOORDownloader` can now be constructed directly with a source registered in the
-provider-independent registry. It retains copied product, variable, representation,
+provider-independent registry. It retains copied product, variable, temporal, spatial,
 qualifier, operational-option, bounds, and destination defaults. The selected
 `DataSource` is constructed only on first resolution and then reused by the facade.
 
@@ -43,23 +48,25 @@ through the legacy subclass factory and their existing `_get_data_ts()` lifecycl
 ## Deterministic request construction
 
 `DOORDownloader.build_request()` creates a fresh immutable `DownloadRequest` for each
-new-contract operation. Product, variables, representation, and bounds supplied for a
-call replace their retained defaults. Qualifiers and operational options merge by key,
-with call values taking precedence. Nested caller containers are copied and frozen by
-the request model, and call-specific bounds never replace facade defaults.
+new-contract operation. Product, variables, temporal frequency, and bounds supplied for
+a call replace their retained defaults. Aggregations, qualifiers, and
+operational options merge by key, with call values taking precedence. Nested caller
+containers are copied and frozen by the request model, and call-specific bounds never
+replace facade defaults.
 
-Variables must be configured explicitly at the facade or call level. Representation
-mappings are accepted as a convenience and normalised to `DeliveryRepresentation`.
-Invalid and failed builds leave retained defaults unchanged; legacy downloader
-subclasses cannot use this provider-bound request path.
+Variables must be configured explicitly at the facade or call level. Source capability
+defaults are resolved at the `DataSource` boundary before provider retrieval. Invalid
+and failed builds leave retained defaults unchanged; legacy downloader subclasses cannot
+use this provider-bound request path.
 
 ## Standalone fetch path
 
-`DOORDownloader.fetch()` builds one request and passes that exact object to the lazily
-selected `DataSource.fetch()`. It returns the open, single-pass `DownloadResult` to the
-caller, who owns its context and cleanup. Fetching neither requires nor touches a
-destination. Static request/capability failures and provider failures propagate without
-being converted to absence or persistence outcomes.
+`DOORDownloader.fetch()` builds one request and passes it to the lazily selected
+`DataSource.fetch()`. The source boundary validates it and materializes declared
+capability defaults before provider code receives it. Fetch returns the open,
+single-pass `DownloadResult` to the caller, who owns its context and cleanup. Fetching
+neither requires nor touches a destination. Static request/capability failures and
+provider failures propagate without being converted to absence or persistence outcomes.
 
 ## Shared persistence path
 
@@ -80,8 +87,8 @@ New-contract `DataSource` adapters expose live availability through
 lookup failures propagate and are never reported as missing output.
 
 The reusable `destination_cases()` helper expands the retained request identity across
-every variable, reduction, destination tile, required publication state, and qualifier,
-including product and delivery representation tags used by destination keys. The facade
+every variable, aggregation, destination tile, required publication state, and qualifier,
+including product and temporal identity tags used by destination keys. The facade
 queries every case independently. Its destination result is the earliest last output,
 or `None` if any required case is absent. Legacy completeness behavior remains on the
 compatibility branch.

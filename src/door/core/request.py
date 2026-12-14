@@ -1,4 +1,4 @@
-"""Immutable request models for provider-independent data retrieval."""
+"""Immutable request model for provider-independent data retrieval."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -12,107 +12,54 @@ from .errors import RequestValidationError
 
 
 @dataclass(frozen=True, slots=True)
-class DeliveryRepresentation:
-    """Describe the requested form of delivered data.
-
-    Attributes:
-        name: Source capability name for the representation. ``"native"`` requests
-            decoded data without a semantic temporal reduction.
-        temporal_frequency: Optional output frequency such as ``"daily"`` or
-            ``"dekadal"``.
-        reductions: Variable names mapped to reduction methods such as ``"sum"``
-            or ``"mean"``. Source capabilities determine which combinations are
-            supported.
-        partitioning: Optional source capability name for independently returned
-            spatial partitions. Provider request chunks that are mosaicked before an
-            item is yielded are not represented here.
-
-    Raises:
-        RequestValidationError: If a name, frequency, partitioning value, variable,
-            or reduction method is empty or has an invalid type.
-    """
-
-    name: str = "native"
-    temporal_frequency: str | None = None
-    reductions: Mapping[str, str] = field(default_factory=dict)
-    partitioning: str | None = None
-
-    def __post_init__(self) -> None:
-        """Validate and defensively copy representation values."""
-        object.__setattr__(self, "name", _optional_name(self.name, "name", False))
-        object.__setattr__(
-            self,
-            "temporal_frequency",
-            _optional_name(self.temporal_frequency, "temporal_frequency", True),
-        )
-        object.__setattr__(
-            self,
-            "partitioning",
-            _optional_name(self.partitioning, "partitioning", True),
-        )
-
-        reductions = freeze_mapping(self.reductions, "reductions")
-        if any(not isinstance(method, str) or not method.strip() for method in reductions.values()):
-            raise RequestValidationError(
-                "'reductions' values must be non-empty strings"
-            )
-        normalized_reductions = {
-            key: method.strip() for key, method in reductions.items()
-        }
-        object.__setattr__(
-            self,
-            "reductions",
-            freeze_mapping(normalized_reductions, "reductions"),
-        )
-
-
-@dataclass(frozen=True, slots=True)
 class DownloadRequest:
     """Select desired outputs independently of provider request cardinality.
 
     A request may cover a complete time range and produce multiple temporal or
-    spatial items. The source adapter decides how many provider calls are needed and
-    may retrieve additional input periods to construct the requested outputs.
+    spatial items. The source decides how many provider calls and source periods are
+    needed to construct those outputs.
 
     Attributes:
-        product: Optional source-defined dataset family or collection.
         variables: One or more requested variable names.
         time: Desired output range expressed with the public d3tools time model.
-        bounds: Optional requested spatial extent. The request stores a defensive
-            copy, including its coordinate reference system.
-        representation: Requested delivery representation.
-        qualifiers: Identity-affecting source dimensions such as resolution,
-            processing version, consolidation level, or t-value.
-        options: Source-specific operational options that do not form output
-            identity. Nested containers are defensively copied into immutable values.
+        product: Optional source-defined dataset family or collection.
+        bounds: Optional requested spatial extent.
+        temporal_frequency: Optional output frequency such as ``"daily"`` or
+            ``"dekadal"``.
+        aggregations: Variables mapped to explicitly requested temporal aggregation
+            methods. Sources with fixed temporal semantics need not expose a choice.
+        qualifiers: Source-specific identity dimensions such as processing version or
+            daily disaggregation input.
+        options: Operational controls that do not form output identity.
 
     Raises:
-        RequestValidationError: If required names are empty or duplicated, the time
-            range or bounds use unsupported types, the range is reversed, or mapping
-            keys are invalid.
+        RequestValidationError: If required names, temporal or spatial selectors,
+            mappings, or the requested range are invalid.
 
     Note:
-        The request stores defensive copies of the d3tools time range and bounding
-        box. Later mutation of caller-owned objects does not change the selection.
+        Mutable inputs and public d3tools value objects are defensively copied.
     """
 
     variables: Sequence[str]
     time: TimeRange
     product: str | None = None
     bounds: BoundingBox | None = None
-    representation: DeliveryRepresentation = field(
-        default_factory=DeliveryRepresentation
-    )
+    temporal_frequency: str | None = None
+    aggregations: Mapping[str, str] = field(default_factory=dict)
     qualifiers: Mapping[str, Any] = field(default_factory=dict)
     options: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        """Validate the selection and detach it from caller-owned mutable values."""
+        """Validate the selection and detach it from caller-owned values."""
         object.__setattr__(
-            self, "product", _optional_name(self.product, "product", True)
+            self,
+            "product",
+            _optional_name(self.product, "product", allow_none=True),
         )
         object.__setattr__(
-            self, "variables", normalize_names(self.variables, "variables")
+            self,
+            "variables",
+            normalize_names(self.variables, "variables"),
         )
 
         if not isinstance(self.time, TimeRange):
@@ -132,17 +79,45 @@ class DownloadRequest:
                 BoundingBox(*self.bounds.bbox, datum=self.bounds.crs),
             )
 
-        if not isinstance(self.representation, DeliveryRepresentation):
+        object.__setattr__(
+            self,
+            "temporal_frequency",
+            _optional_name(
+                self.temporal_frequency,
+                "temporal_frequency",
+                allow_none=True,
+            ),
+        )
+        aggregations = freeze_mapping(self.aggregations, "aggregations")
+        if any(
+            not isinstance(method, str) or not method.strip()
+            for method in aggregations.values()
+        ):
             raise RequestValidationError(
-                "'representation' must be a DeliveryRepresentation"
+                "'aggregations' values must be non-empty strings"
             )
         object.__setattr__(
-            self, "qualifiers", freeze_mapping(self.qualifiers, "qualifiers")
+            self,
+            "aggregations",
+            freeze_mapping(
+                {key: method.strip() for key, method in aggregations.items()},
+                "aggregations",
+            ),
+        )
+        object.__setattr__(
+            self,
+            "qualifiers",
+            freeze_mapping(self.qualifiers, "qualifiers"),
         )
         object.__setattr__(self, "options", freeze_mapping(self.options, "options"))
 
 
-def _optional_name(value: object, name: str, allow_none: bool) -> str | None:
+def _optional_name(
+    value: object,
+    name: str,
+    *,
+    allow_none: bool,
+) -> str | None:
     """Validate and strip a required or optional public name."""
     if value is None and allow_none:
         return None

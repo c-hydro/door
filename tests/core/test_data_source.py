@@ -12,7 +12,6 @@ from door.core import (
     CredentialMechanism,
     DataSource,
     DataValidationError,
-    DeliveryRepresentation,
     DownloadRequest,
     DownloadResult,
     EnsembleIdentity,
@@ -22,10 +21,10 @@ from door.core import (
     MonitoringIdentity,
     ProductCapabilities,
     PublicationState,
-    RepresentationCapabilities,
     RequestValidationError,
     SourceCapabilities,
     SupportStatus,
+    TemporalCapabilities,
     TimeModel,
     TransportError,
 )
@@ -40,9 +39,7 @@ _MONITORING_CAPABILITIES = SourceCapabilities(
             name="analysis",
             default=True,
             variables=("rain",),
-            representations=(
-                RepresentationCapabilities(name="native"),
-            ),
+            temporal=TemporalCapabilities(frequencies=()),
             publication_states=(
                 PublicationState.FINAL,
                 PublicationState.PRELIMINARY,
@@ -62,9 +59,7 @@ _FORECAST_CAPABILITIES = SourceCapabilities(
             name="run",
             default=True,
             variables=("rain",),
-            representations=(
-                RepresentationCapabilities(name="run-cube"),
-            ),
+            temporal=TemporalCapabilities(frequencies=()),
             supports_ensemble=True,
         ),
     ),
@@ -108,7 +103,8 @@ class _SyntheticMonitoringSource(DataSource):
                 variables=request.variables,
                 valid_time=request.time.days[0],
                 publication_state=PublicationState.FINAL,
-                representation=request.representation,
+                temporal_frequency=request.temporal_frequency,
+                aggregations=request.aggregations,
                 qualifiers=request.qualifiers,
             ),
             payload_path,
@@ -149,7 +145,8 @@ class _SyntheticForecastSource(DataSource):
                 issue_time=issue_time,
                 lead_time=dt.timedelta(hours=6),
                 ensemble=EnsembleIdentity(),
-                representation=request.representation,
+                temporal_frequency=request.temporal_frequency,
+                aggregations=request.aggregations,
             ),
             b"forecast-run",
         )
@@ -176,7 +173,6 @@ def _forecast_request() -> DownloadRequest:
         product=None,
         variables=("rain",),
         time=TimeRange(issue_time, issue_time),
-        representation=DeliveryRepresentation(name="run-cube"),
     )
 
 

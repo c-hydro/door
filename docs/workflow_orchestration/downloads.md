@@ -11,11 +11,8 @@ Python and adds persistence through the configured d3tools dataset.
   "product": "analysis",
   "variables": ["precipitation"],
   "bounds": [-10, 35, 30, 55],
-  "representation": {
-    "name": "daily",
-    "temporal_frequency": "daily",
-    "reductions": {"precipitation": "sum"}
-  },
+  "temporal_frequency": "daily",
+  "aggregations": {"precipitation": "sum"},
   "qualifiers": {"version": "v1"},
   "options": {"timeout": 30},
   "destination": {
@@ -28,8 +25,8 @@ Python and adds persistence through the configured d3tools dataset.
 The fields have distinct ownership:
 
 - `source` selects the registered adapter and never enters `DownloadRequest`;
-- `product`, `variables`, `bounds`, `representation`, `qualifiers`, and `options`
-  become immutable request defaults;
+- `product`, `variables`, `bounds`, `temporal_frequency`, `aggregations`, `qualifiers`,
+  and `options` become immutable request defaults;
 - `destination` remains facade/workflow state and is never passed to provider code.
 
 The workflow call retains the existing `None` return convention. Absence-only results

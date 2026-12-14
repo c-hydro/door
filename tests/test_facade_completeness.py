@@ -12,9 +12,9 @@ from door.core import (
     DownloadResult,
     ProductCapabilities,
     ProviderError,
-    RepresentationCapabilities,
     SourceCapabilities,
     SupportStatus,
+    TemporalCapabilities,
     TimeModel,
 )
 
@@ -29,7 +29,7 @@ class _AvailableSource(DataSource):
                 name=None,
                 default=True,
                 variables=("rain", "temperature"),
-                representations=(RepresentationCapabilities(name="native"),),
+                temporal=TemporalCapabilities(frequencies=()),
             ),
         ),
     )

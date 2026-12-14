@@ -1,7 +1,7 @@
 """Static source capability models and request validation."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Any
@@ -12,7 +12,7 @@ from d3tools.timestepping import TimeRange
 from .errors import (
     ConfigurationError,
     RequestValidationError,
-    UnsupportedRepresentationError,
+    UnsupportedSelectionError,
 )
 from .items import PublicationState
 from .request import DownloadRequest
@@ -83,175 +83,94 @@ class QualifierCapability:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class RepresentationCapabilities:
-    """Declare one delivery representation supported by a product.
+class TemporalCapabilities:
+    """Declare temporal outputs supported by a product.
 
     Attributes:
-        name: Representation name accepted by `DeliveryRepresentation`.
-        temporal_frequencies: Optional finite output frequencies.
-        reductions: Variable names mapped to supported temporal reduction methods.
-        partitioning: Optional finite names for independently returned spatial
-            partition schemes.
+        frequencies: Finite output frequencies the source can deliver.
+        default_frequency: Frequency selected when a request omits one. ``None``
+            requires an explicit selection when multiple frequencies are supported.
+        aggregations: Variables mapped to supported temporal aggregation methods.
+        coverage: Optional known static temporal coverage.
 
     Raises:
-        ConfigurationError: If names are empty, duplicated, or malformed.
+        ConfigurationError: If values are malformed or the default is unsupported.
     """
 
-    name: str
-    temporal_frequencies: Sequence[str] = ()
-    reductions: Mapping[str, Sequence[str]] = field(default_factory=dict)
-    partitioning: Sequence[str] = ()
+    frequencies: Sequence[str]
+    default_frequency: str | None = None
+    aggregations: Mapping[str, Sequence[str]] = field(default_factory=dict)
+    coverage: TimeRange | None = None
 
     def __post_init__(self) -> None:
-        """Normalize representation dimensions into immutable collections."""
-        object.__setattr__(self, "name", _configuration_name(self.name, "name"))
+        """Normalize temporal capability values into immutable collections."""
         object.__setattr__(
             self,
-            "temporal_frequencies",
-            _configuration_names(
-                self.temporal_frequencies,
-                "temporal_frequencies",
-                allow_empty=True,
-            ),
+            "frequencies",
+            _configuration_names(self.frequencies, "frequencies", allow_empty=True),
         )
-        object.__setattr__(
-            self,
-            "partitioning",
-            _configuration_names(
-                self.partitioning,
-                "partitioning",
-                allow_empty=True,
-            ),
-        )
-        if not isinstance(self.reductions, Mapping):
-            raise ConfigurationError("'reductions' must be a mapping")
-        reductions = {}
-        for variable, methods in self.reductions.items():
-            variable = _configuration_name(variable, "reduction variable")
-            reductions[variable] = _configuration_names(
+        if self.default_frequency is not None:
+            default = _configuration_name(self.default_frequency, "default_frequency")
+            if default not in self.frequencies:
+                raise ConfigurationError(
+                    "'default_frequency' must be one of the supported frequencies"
+                )
+            object.__setattr__(self, "default_frequency", default)
+        if not isinstance(self.aggregations, Mapping):
+            raise ConfigurationError("'aggregations' must be a mapping")
+        aggregations = {}
+        for variable, methods in self.aggregations.items():
+            variable = _configuration_name(variable, "aggregation variable")
+            aggregations[variable] = _configuration_names(
                 methods,
-                f"reductions.{variable}",
+                f"aggregations.{variable}",
             )
-        object.__setattr__(self, "reductions", MappingProxyType(reductions))
+        object.__setattr__(self, "aggregations", MappingProxyType(aggregations))
+        if self.coverage is not None:
+            if not isinstance(self.coverage, TimeRange):
+                raise ConfigurationError(
+                    "'coverage' must be a d3tools TimeRange or None"
+                )
+            if self.coverage.start > self.coverage.end:
+                raise ConfigurationError("'coverage' start must not be after its end")
+            object.__setattr__(
+                self,
+                "coverage",
+                TimeRange(self.coverage.start, self.coverage.end),
+            )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class ProductCapabilities:
-    """Describe static selection and delivery capabilities for one product.
+class SpatialCapabilities:
+    """Declare spatial coverage and output selection supported by a product.
 
     Attributes:
-        name: Source-defined product or collection name. ``None`` represents a source
-            whose public selection has no meaningful product dimension.
-        variables: Variables available for direct selection.
-        representations: Supported delivery representations.
-        default: Whether an omitted request product selects this product.
-        qualifiers: Additional identity dimensions accepted by the product.
-        temporal_frequencies: Static provider publication frequencies.
-        temporal_coverage: Optional known static coverage period.
-        spatial_coverage: Optional known static spatial extent.
-        coordinate_reference_systems: Static CRS identifiers exposed by the product.
-        resolutions: Static resolution identifiers or numeric cell sizes.
-        supports_spatial_subset: Whether request bounds may select a subset.
-        publication_states: Publication states the product may yield.
-        supports_ensemble: Whether forecast items may contain ensemble members.
+        coverage: Optional known static spatial extent.
+        coordinate_reference_systems: CRS identifiers exposed by the product.
+        resolutions: Resolution identifiers or numeric cell sizes.
+        supports_subset: Whether request bounds may select a spatial subset.
 
     Raises:
-        ConfigurationError: If required collections are empty, values have invalid
-            types, or names are duplicated.
+        ConfigurationError: If values have invalid types or duplicate names.
     """
 
-    name: str | None
-    variables: Sequence[str]
-    representations: Sequence[RepresentationCapabilities]
-    default: bool = False
-    qualifiers: Sequence[QualifierCapability] = ()
-    temporal_frequencies: Sequence[str] = ()
-    temporal_coverage: TimeRange | None = None
-    spatial_coverage: BoundingBox | None = None
+    coverage: BoundingBox | None = None
     coordinate_reference_systems: Sequence[str] = ()
     resolutions: Sequence[str | int | float] = ()
-    supports_spatial_subset: bool = False
-    publication_states: Sequence[PublicationState] = (PublicationState.FINAL,)
-    supports_ensemble: bool = False
+    supports_subset: bool = False
 
     def __post_init__(self) -> None:
-        """Validate and defensively copy product capability metadata."""
-        if self.name is not None:
-            object.__setattr__(
-                self,
-                "name",
-                _configuration_name(self.name, "name"),
-            )
-        object.__setattr__(
-            self,
-            "variables",
-            _configuration_names(self.variables, "variables"),
-        )
-        object.__setattr__(
-            self,
-            "representations",
-            _unique_typed_values(
-                self.representations,
-                RepresentationCapabilities,
-                "representations",
-                key=lambda value: value.name.casefold(),
-            ),
-        )
-        if not isinstance(self.default, bool):
-            raise ConfigurationError("'default' must be a boolean")
-        object.__setattr__(
-            self,
-            "qualifiers",
-            _unique_typed_values(
-                self.qualifiers,
-                QualifierCapability,
-                "qualifiers",
-                key=lambda value: value.name,
-                allow_empty=True,
-            ),
-        )
-        object.__setattr__(
-            self,
-            "temporal_frequencies",
-            _configuration_names(
-                self.temporal_frequencies,
-                "temporal_frequencies",
-                allow_empty=True,
-            ),
-        )
-
-        if self.temporal_coverage is not None:
-            if not isinstance(self.temporal_coverage, TimeRange):
+        """Validate and defensively copy spatial capability values."""
+        if self.coverage is not None:
+            if not isinstance(self.coverage, BoundingBox):
                 raise ConfigurationError(
-                    "'temporal_coverage' must be a d3tools TimeRange or None"
-                )
-            if self.temporal_coverage.start > self.temporal_coverage.end:
-                raise ConfigurationError(
-                    "'temporal_coverage' start must not be after its end"
+                    "'coverage' must be a d3tools BoundingBox or None"
                 )
             object.__setattr__(
                 self,
-                "temporal_coverage",
-                TimeRange(
-                    self.temporal_coverage.start,
-                    self.temporal_coverage.end,
-                ),
+                "coverage",
+                BoundingBox(*self.coverage.bbox, datum=self.coverage.crs),
             )
-
-        if self.spatial_coverage is not None:
-            if not isinstance(self.spatial_coverage, BoundingBox):
-                raise ConfigurationError(
-                    "'spatial_coverage' must be a d3tools BoundingBox or None"
-                )
-            object.__setattr__(
-                self,
-                "spatial_coverage",
-                BoundingBox(
-                    *self.spatial_coverage.bbox,
-                    datum=self.spatial_coverage.crs,
-                ),
-            )
-
         object.__setattr__(
             self,
             "coordinate_reference_systems",
@@ -266,8 +185,64 @@ class ProductCapabilities:
             "resolutions",
             _configuration_resolutions(self.resolutions),
         )
-        if not isinstance(self.supports_spatial_subset, bool):
-            raise ConfigurationError("'supports_spatial_subset' must be a boolean")
+        if not isinstance(self.supports_subset, bool):
+            raise ConfigurationError("'supports_subset' must be a boolean")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProductCapabilities:
+    """Describe static selection and delivery capabilities for one product.
+
+    Attributes:
+        name: Source-defined product or collection name. ``None`` means the source
+            has no meaningful public product dimension.
+        variables: Variables available for direct selection.
+        temporal: Supported temporal outputs and aggregations.
+        spatial: Spatial coverage and selection capabilities.
+        default: Whether an omitted request product selects this product.
+        qualifiers: Additional source-specific identity dimensions.
+        publication_states: Publication states the product may yield.
+        supports_ensemble: Whether forecast items may contain ensemble members.
+
+    Raises:
+        ConfigurationError: If required values have invalid types or duplicates.
+    """
+
+    name: str | None
+    variables: Sequence[str]
+    temporal: TemporalCapabilities
+    spatial: SpatialCapabilities = field(default_factory=SpatialCapabilities)
+    default: bool = False
+    qualifiers: Sequence[QualifierCapability] = ()
+    publication_states: Sequence[PublicationState] = (PublicationState.FINAL,)
+    supports_ensemble: bool = False
+
+    def __post_init__(self) -> None:
+        """Validate and defensively copy product capability metadata."""
+        if self.name is not None:
+            object.__setattr__(self, "name", _configuration_name(self.name, "name"))
+        object.__setattr__(
+            self,
+            "variables",
+            _configuration_names(self.variables, "variables"),
+        )
+        if not isinstance(self.temporal, TemporalCapabilities):
+            raise ConfigurationError("'temporal' must be TemporalCapabilities")
+        if not isinstance(self.spatial, SpatialCapabilities):
+            raise ConfigurationError("'spatial' must be SpatialCapabilities")
+        if not isinstance(self.default, bool):
+            raise ConfigurationError("'default' must be a boolean")
+        object.__setattr__(
+            self,
+            "qualifiers",
+            _unique_typed_values(
+                self.qualifiers,
+                QualifierCapability,
+                "qualifiers",
+                key=lambda value: value.name,
+                allow_empty=True,
+            ),
+        )
         if not isinstance(self.supports_ensemble, bool):
             raise ConfigurationError("'supports_ensemble' must be a boolean")
         object.__setattr__(
@@ -282,17 +257,15 @@ class ProductCapabilities:
         )
 
     def validate_request(self, request: DownloadRequest) -> None:
-        """Validate product-level selectors and delivery representation.
+        """Validate product-level, temporal, and spatial selectors.
 
         Args:
             request: Request already selected for this product.
 
         Raises:
-            RequestValidationError: If variables or qualifiers are unsupported,
-                required qualifiers are missing, or finite qualifier values are
-                invalid.
-            UnsupportedRepresentationError: If representation, frequency, reduction,
-                or partitioning is unsupported.
+            RequestValidationError: If variables, qualifiers, or required temporal
+                selection are invalid.
+            UnsupportedSelectionError: If frequency or aggregation is unsupported.
         """
         unknown_variables = set(request.variables).difference(self.variables)
         if unknown_variables:
@@ -319,34 +292,21 @@ class ProductCapabilities:
                     f"unsupported value for qualifier '{name}': {value!r}"
                 )
 
-        representations = {
-            value.name.casefold(): value for value in self.representations
-        }
-        try:
-            representation = representations[request.representation.name.casefold()]
-        except KeyError as error:
-            raise UnsupportedRepresentationError(
-                f"unsupported representation: {request.representation.name}"
-            ) from error
-
-        frequency = request.representation.temporal_frequency
-        if frequency is not None and frequency not in representation.temporal_frequencies:
-            raise UnsupportedRepresentationError(
+        frequency = request.temporal_frequency or self.temporal.default_frequency
+        if frequency is None and len(self.temporal.frequencies) > 1:
+            raise RequestValidationError("temporal frequency must be selected")
+        if frequency is not None and frequency not in self.temporal.frequencies:
+            raise UnsupportedSelectionError(
                 f"unsupported temporal frequency: {frequency}"
             )
-        partitioning = request.representation.partitioning
-        if partitioning is not None and partitioning not in representation.partitioning:
-            raise UnsupportedRepresentationError(
-                f"unsupported partitioning: {partitioning}"
-            )
-        for variable, method in request.representation.reductions.items():
+        for variable, method in request.aggregations.items():
             if variable not in request.variables:
                 raise RequestValidationError(
-                    f"reduction variable '{variable}' is not requested"
+                    f"aggregation variable '{variable}' is not requested"
                 )
-            if method not in representation.reductions.get(variable, ()):
-                raise UnsupportedRepresentationError(
-                    f"unsupported reduction for '{variable}': {method}"
+            if method not in self.temporal.aggregations.get(variable, ()):
+                raise UnsupportedSelectionError(
+                    f"unsupported aggregation for '{variable}': {method}"
                 )
 
 
@@ -441,8 +401,8 @@ class SourceCapabilities:
         Raises:
             RequestValidationError: If the product, variables, or qualifiers are
                 unsupported or ambiguous.
-            UnsupportedRepresentationError: If the requested delivery representation
-                is unsupported.
+            UnsupportedSelectionError: If temporal or spatial selectors are
+                unsupported.
         """
         if not isinstance(request, DownloadRequest):
             raise RequestValidationError("'request' must be a DownloadRequest")
@@ -468,6 +428,33 @@ class SourceCapabilities:
 
         product.validate_request(request)
         return product
+
+    def resolve_request(self, request: DownloadRequest) -> DownloadRequest:
+        """Validate a request and materialize source-defined selector defaults.
+
+        Args:
+            request: Provider-bound request to validate and resolve.
+
+        Returns:
+            The original request when no defaults are needed, otherwise a new request
+            containing the selected product's default temporal frequency.
+
+        Raises:
+            RequestValidationError: If product, variable, qualifier, or required
+                temporal selection is invalid.
+            UnsupportedSelectionError: If temporal or spatial selectors are
+                unsupported.
+        """
+        product = self.validate_request(request)
+        if (
+            request.temporal_frequency is None
+            and product.temporal.default_frequency is not None
+        ):
+            return replace(
+                request,
+                temporal_frequency=product.temporal.default_frequency,
+            )
+        return request
 
 
 def _configuration_name(value: object, name: str) -> str:
