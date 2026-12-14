@@ -148,7 +148,6 @@ class SpatialCapabilities:
         coverage: Optional known static spatial extent.
         coordinate_reference_systems: CRS identifiers exposed by the product.
         resolutions: Resolution identifiers or numeric cell sizes.
-        supports_subset: Whether request bounds may select a spatial subset.
 
     Raises:
         ConfigurationError: If values have invalid types or duplicate names.
@@ -157,7 +156,6 @@ class SpatialCapabilities:
     coverage: BoundingBox | None = None
     coordinate_reference_systems: Sequence[str] = ()
     resolutions: Sequence[str | int | float] = ()
-    supports_subset: bool = False
 
     def __post_init__(self) -> None:
         """Validate and defensively copy spatial capability values."""
@@ -185,8 +183,6 @@ class SpatialCapabilities:
             "resolutions",
             _configuration_resolutions(self.resolutions),
         )
-        if not isinstance(self.supports_subset, bool):
-            raise ConfigurationError("'supports_subset' must be a boolean")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

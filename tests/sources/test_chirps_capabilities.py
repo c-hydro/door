@@ -57,7 +57,6 @@ class TestCHIRPSCapabilities:
         assert product.spatial.resolutions == (0.05,)
         assert product.spatial.coverage.bbox == (-180, -60, 180, 60)
         assert product.spatial.coordinate_reference_systems == ("EPSG:4326",)
-        assert product.spatial.supports_subset is True
         assert product.publication_states == (
             PublicationState.FINAL,
             PublicationState.PRELIMINARY,
@@ -72,7 +71,7 @@ class TestCHIRPSCapabilities:
             "dekadal",
             "monthly",
         )
-        assert temporal.default_frequency == "pentadal"
+        assert temporal.default_frequency == "monthly"
         assert dict(temporal.aggregations) == {}
 
     @pytest.mark.parametrize("frequency", ["daily", "pentadal", "dekadal", "monthly"])

@@ -55,7 +55,7 @@ class _SyntheticWorkflowSource(DataSource):
                     default_frequency="daily",
                     aggregations={"rain": ("sum",)},
                 ),
-                spatial=SpatialCapabilities(supports_subset=True),
+                spatial=SpatialCapabilities(),
             ),
         ),
     )

@@ -37,7 +37,7 @@ class _SyntheticSource(DataSource):
                     default_frequency="hourly",
                     aggregations={"rain": ("sum",)},
                 ),
-                spatial=SpatialCapabilities(supports_subset=True),
+                spatial=SpatialCapabilities(),
             ),
         ),
     )

@@ -46,7 +46,6 @@ def _product(**overrides):
             coverage=BoundingBox(-180, -90, 180, 90),
             coordinate_reference_systems=("EPSG:4326",),
             resolutions=(0.25, "native"),
-            supports_subset=True,
         ),
         "qualifiers": (
             QualifierCapability(name="version", values=("v1", "v2"), required=True),
@@ -105,20 +104,17 @@ class TestSpatialCapabilities:
             coverage=bounds,
             coordinate_reference_systems=("EPSG:4326",),
             resolutions=(0.25, "native"),
-            supports_subset=True,
         )
 
         assert spatial.coverage.bbox == (1, 2, 3, 4)
         assert spatial.coverage is not bounds
         assert spatial.coordinate_reference_systems == ("EPSG:4326",)
         assert spatial.resolutions == (0.25, "native")
-        assert spatial.supports_subset is True
 
     @pytest.mark.parametrize(
         "overrides",
         [
             {"coverage": [1, 2, 3, 4]},
-            {"supports_subset": "yes"},
             {"resolutions": (0.25, 0.25)},
         ],
     )

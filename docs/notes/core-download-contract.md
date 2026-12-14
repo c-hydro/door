@@ -188,7 +188,8 @@ contains at least:
 - products, variables, and supported qualifiers;
 - `TemporalCapabilities`, including delivered frequencies, defaults, aggregations, and
   known coverage;
-- `SpatialCapabilities`, including coverage, CRS, resolutions, and subsetting;
+- `SpatialCapabilities`, including coverage, CRS, and resolutions; spatial sources
+  honour request bounds, while provider-side subsetting remains an implementation detail;
 - publication states and ensemble support;
 - credential mechanism; and
 - optional dependency group.
