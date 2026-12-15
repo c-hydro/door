@@ -16,7 +16,7 @@ from door.core import (
     DecodeError,
     TransportError,
 )
-from door.utils.io import open_raster
+from door.utils.io import open_raster, set_raster_nodata
 
 
 def _write_raster(path: Path) -> xr.DataArray:
@@ -99,3 +99,27 @@ def test_open_raster_translates_crop_errors(
             bounds=BoundingBox(20, 20, 21, 21),
             source_name="CHIRPS",
         )
+
+
+def test_set_raster_nodata_replaces_sentinel_with_nan_without_mutating_input():
+    source = xr.DataArray(
+        [1.0, -9999.0, 3.0],
+        dims=("x",),
+        coords={"x": [0, 1, 2]},
+    ).rio.write_crs("EPSG:4326")
+
+    result = set_raster_nodata(source, -9999.0)
+
+    np.testing.assert_array_equal(source.values, [1.0, -9999.0, 3.0])
+    np.testing.assert_allclose(result.values, [1.0, np.nan, 3.0], equal_nan=True)
+    assert np.isnan(result.rio.nodata)
+    assert result.rio.crs == source.rio.crs
+
+
+def test_set_raster_nodata_accepts_custom_replacement_value():
+    source = xr.DataArray([0, 255, 1], dims=("x",)).rio.write_crs("EPSG:4326")
+
+    result = set_raster_nodata(source, 255, new_nodata_value=-1)
+
+    np.testing.assert_array_equal(result.values, [0, -1, 1])
+    assert result.rio.nodata == -1

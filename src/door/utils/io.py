@@ -5,6 +5,7 @@ import os
 import shutil
 from pathlib import Path
 
+import xarray as xr
 from d3tools.parse.parse_utils import format_dict
 from d3tools.spatial import BoundingBox, crop_to_bb
 
@@ -89,6 +90,27 @@ def open_raster(
             selected.close()
         if opened is not None:
             opened.close()
+
+
+def set_raster_nodata(
+    data: xr.DataArray,
+    old_nodata_value,
+    new_nodata_value=float("nan"),
+) -> xr.DataArray:
+    """Replace a raster nodata sentinel and record the new nodata value.
+
+    Args:
+        data: Raster-aware array whose values should be normalized.
+        old_nodata_value: Existing value representing missing cells.
+        new_nodata_value: Replacement value and raster nodata metadata. Defaults to
+            NaN.
+
+    Returns:
+        A new array with matching cells replaced and its raster nodata value updated.
+    """
+    data = data.where(data != old_nodata_value, new_nodata_value)
+    data.rio.write_nodata(new_nodata_value, inplace=True)
+    return data
 
 
 # LEGACY ARCHIVE HANDLING
