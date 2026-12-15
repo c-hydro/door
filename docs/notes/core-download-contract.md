@@ -73,6 +73,8 @@ configuration compatibility, and common selection. It is not the complete data i
 - validated qualifiers represent source-specific identity dimensions that do not fit
   those common concepts, such as processing version, consolidation level, t-value,
   vertical level, platform, or daily disaggregation input.
+- operational options are declared by `OptionCapability`, validated centrally, and
+  receive their source-defined defaults before provider code runs.
 
 Qualifiers that affect uniqueness or destination selection must not be hidden in
 free-form metadata. Source capabilities define temporal, spatial, and qualifier support
@@ -186,6 +188,7 @@ contains at least:
 - canonical source key and aliases;
 - support status and monitoring or forecast time model;
 - products, variables, and supported qualifiers;
+- operational option names, accepted types, and defaults;
 - `TemporalCapabilities`, including delivered frequencies, defaults, aggregations, and
   known coverage;
 - `SpatialCapabilities`, including coverage, CRS, and resolutions; spatial sources

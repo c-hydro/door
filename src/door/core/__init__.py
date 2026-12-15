@@ -2,6 +2,7 @@
 
 from .capabilities import (
     CredentialMechanism,
+    OptionCapability,
     ProductCapabilities,
     QualifierCapability,
     SourceCapabilities,
@@ -86,6 +87,7 @@ __all__ = [
     "ForecastIdentity",
     "MonitoringDataItem",
     "MonitoringIdentity",
+    "OptionCapability",
     "PersistenceError",
     "PersistenceReport",
     "ProductCapabilities",

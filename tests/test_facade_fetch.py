@@ -10,6 +10,7 @@ from door.core import (
     DataSource,
     DataSourceRegistry,
     DownloadResult,
+    OptionCapability,
     ProductCapabilities,
     ProviderError,
     SourceCapabilities,
@@ -24,6 +25,7 @@ class _RecordingSource(DataSource):
         source="SYNTHETIC",
         status=SupportStatus.EXPERIMENTAL,
         time_models=(TimeModel.MONITORING,),
+        options=(OptionCapability(name="timeout", value_type=int, default=30),),
         products=(
             ProductCapabilities(
                 name=None,
@@ -57,7 +59,7 @@ def _time_range():
     return TimeRange(dt.datetime(2024, 1, 1), dt.datetime(2024, 1, 2))
 
 
-def test_fetch_passes_request_unchanged_when_no_defaults_are_declared(monkeypatch):
+def test_fetch_passes_request_unchanged_when_all_defaults_are_present(monkeypatch):
     facade = _facade()
     expected = facade.build_request(_time_range(), options={"timeout": 30})
     monkeypatch.setattr(facade, "build_request", lambda *args, **kwargs: expected)

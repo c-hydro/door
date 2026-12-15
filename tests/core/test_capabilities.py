@@ -9,6 +9,7 @@ from d3tools.timestepping import TimeRange
 from door.core import (
     ConfigurationError,
     DownloadRequest,
+    OptionCapability,
     ProductCapabilities,
     PublicationState,
     QualifierCapability,
@@ -93,6 +94,30 @@ class TestTemporalCapabilities:
     def test_rejects_invalid_frequencies(self, frequencies):
         with pytest.raises(ConfigurationError, match="frequencies"):
             TemporalCapabilities(frequencies=frequencies)
+
+
+class TestOptionCapability:
+    """Test operational option declarations and defaults."""
+
+    def test_normalizes_type_and_preserves_default(self):
+        option = OptionCapability(name=" enabled ", value_type=bool, default=True)
+
+        assert option.name == "enabled"
+        assert option.value_type == (bool,)
+        assert option.default is True
+
+    @pytest.mark.parametrize(
+        "values",
+        [
+            {"name": "", "value_type": bool, "default": True},
+            {"name": "enabled", "value_type": (), "default": True},
+            {"name": "enabled", "value_type": "bool", "default": True},
+            {"name": "enabled", "value_type": bool, "default": 1},
+        ],
+    )
+    def test_rejects_invalid_declarations(self, values):
+        with pytest.raises(ConfigurationError):
+            OptionCapability(**values)
 
 
 class TestSpatialCapabilities:
@@ -228,3 +253,53 @@ class TestSourceCapabilities:
             capabilities.validate_request(
                 _request(product="unknown", qualifiers={"version": "v1"})
             )
+
+    def test_validates_operational_options(self):
+        capabilities = SourceCapabilities(
+            source="synthetic",
+            status=SupportStatus.EXPERIMENTAL,
+            time_models=(TimeModel.MONITORING,),
+            products=(_product(),),
+            options=(
+                OptionCapability(name="enabled", value_type=bool, default=True),
+            ),
+        )
+
+        capabilities.validate_request(
+            _request(
+                qualifiers={"version": "v1"},
+                options={"enabled": False},
+            )
+        )
+        with pytest.raises(RequestValidationError, match="unsupported options"):
+            capabilities.validate_request(
+                _request(qualifiers={"version": "v1"}, options={"unknown": True})
+            )
+        with pytest.raises(RequestValidationError, match="must have type: bool"):
+            capabilities.validate_request(
+                _request(qualifiers={"version": "v1"}, options={"enabled": 1})
+            )
+
+    def test_resolves_option_defaults_and_preserves_overrides(self):
+        capabilities = SourceCapabilities(
+            source="synthetic",
+            status=SupportStatus.EXPERIMENTAL,
+            time_models=(TimeModel.MONITORING,),
+            products=(_product(),),
+            options=(
+                OptionCapability(name="enabled", value_type=bool, default=True),
+            ),
+        )
+
+        defaulted = capabilities.resolve_request(
+            _request(qualifiers={"version": "v1"})
+        )
+        overridden = capabilities.resolve_request(
+            _request(
+                qualifiers={"version": "v1"},
+                options={"enabled": False},
+            )
+        )
+
+        assert defaulted.options == {"enabled": True}
+        assert overridden.options == {"enabled": False}

@@ -13,6 +13,7 @@ from door.core import (
     DownloadResult,
     MonitoringDataItem,
     MonitoringIdentity,
+    OptionCapability,
     ProductCapabilities,
     QualifierCapability,
     SourceCapabilities,
@@ -44,6 +45,7 @@ class _SyntheticWorkflowSource(DataSource):
         source="PHASE2-SYNTHETIC",
         status=SupportStatus.EXPERIMENTAL,
         time_models=(TimeModel.MONITORING,),
+        options=(OptionCapability(name="timeout", value_type=int, default=30),),
         products=(
             ProductCapabilities(
                 name="analysis",

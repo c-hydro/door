@@ -9,6 +9,7 @@ from typing import Any
 from d3tools.spatial import BoundingBox
 from d3tools.timestepping import TimeRange
 
+from ._values import freeze_value
 from .errors import (
     ConfigurationError,
     RequestValidationError,
@@ -80,6 +81,48 @@ class QualifierCapability:
         if _contains_duplicates(values):
             raise ConfigurationError("qualifier 'values' cannot contain duplicates")
         object.__setattr__(self, "values", values)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OptionCapability:
+    """Declare one operational option accepted by a source.
+
+    Attributes:
+        name: Option key used in `DownloadRequest.options`.
+        value_type: Accepted runtime type or non-empty tuple of accepted types.
+        default: Value materialized before provider code receives the request.
+
+    Raises:
+        ConfigurationError: If the name or accepted types are invalid, or the default
+            does not have an accepted type.
+    """
+
+    name: str
+    value_type: type | tuple[type, ...]
+    default: Any
+
+    def __post_init__(self) -> None:
+        """Validate the option declaration and freeze its default value."""
+        object.__setattr__(self, "name", _configuration_name(self.name, "name"))
+        value_types = (
+            self.value_type if isinstance(self.value_type, tuple) else (self.value_type,)
+        )
+        if not value_types or any(not isinstance(value, type) for value in value_types):
+            raise ConfigurationError(
+                "'value_type' must be a type or non-empty tuple of types"
+            )
+        if len(set(value_types)) != len(value_types):
+            raise ConfigurationError("'value_type' cannot contain duplicates")
+        if not isinstance(self.default, value_types):
+            raise ConfigurationError(
+                f"default for option '{self.name}' must have an accepted type"
+            )
+        object.__setattr__(self, "value_type", value_types)
+        try:
+            default = freeze_value(self.default, self.name)
+        except RequestValidationError as error:
+            raise ConfigurationError(str(error)) from error
+        object.__setattr__(self, "default", default)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -315,6 +358,7 @@ class SourceCapabilities:
         status: Maintenance and release status.
         time_models: Monitoring and/or forecast identity models.
         products: Static product capability records.
+        options: Operational options accepted by this source.
         aliases: Case-insensitive public compatibility aliases.
         credential_mechanisms: Supported credential lookup mechanisms.
         optional_dependency_group: Installation extra required by the adapter, if any.
@@ -328,6 +372,7 @@ class SourceCapabilities:
     status: SupportStatus
     time_models: Sequence[TimeModel]
     products: Sequence[ProductCapabilities]
+    options: Sequence[OptionCapability] = ()
     aliases: Sequence[str] = ()
     credential_mechanisms: Sequence[CredentialMechanism] = (
         CredentialMechanism.NONE,
@@ -358,6 +403,17 @@ class SourceCapabilities:
         if sum(product.default for product in products) > 1:
             raise ConfigurationError("only one product may be the default")
         object.__setattr__(self, "products", products)
+        object.__setattr__(
+            self,
+            "options",
+            _unique_typed_values(
+                self.options,
+                OptionCapability,
+                "options",
+                key=lambda value: value.name,
+                allow_empty=True,
+            ),
+        )
 
         aliases = _configuration_names(self.aliases, "aliases", allow_empty=True)
         source_names = [self.source.casefold(), *(alias.casefold() for alias in aliases)]
@@ -395,13 +451,27 @@ class SourceCapabilities:
             The selected product capability record.
 
         Raises:
-            RequestValidationError: If the product, variables, or qualifiers are
-                unsupported or ambiguous.
+            RequestValidationError: If the product, variables, qualifiers, or options
+                are unsupported, ambiguous, or incorrectly typed.
             UnsupportedSelectionError: If temporal or spatial selectors are
                 unsupported.
         """
         if not isinstance(request, DownloadRequest):
             raise RequestValidationError("'request' must be a DownloadRequest")
+        option_specs = {option.name: option for option in self.options}
+        unknown_options = set(request.options).difference(option_specs)
+        if unknown_options:
+            names = ", ".join(sorted(unknown_options))
+            raise RequestValidationError(f"unsupported options: {names}")
+        for name, value in request.options.items():
+            if not isinstance(value, option_specs[name].value_type):
+                expected = ", ".join(
+                    value_type.__name__
+                    for value_type in option_specs[name].value_type
+                )
+                raise RequestValidationError(
+                    f"option '{name}' must have type: {expected}"
+                )
         if request.product is None:
             defaults = [product for product in self.products if product.default]
             if not defaults:
@@ -433,7 +503,7 @@ class SourceCapabilities:
 
         Returns:
             The original request when no defaults are needed, otherwise a new request
-            containing the selected product's default temporal frequency.
+            containing declared option and temporal-frequency defaults.
 
         Raises:
             RequestValidationError: If product, variable, qualifier, or required
@@ -442,15 +512,21 @@ class SourceCapabilities:
                 unsupported.
         """
         product = self.validate_request(request)
+        temporal_frequency = request.temporal_frequency
+        if temporal_frequency is None:
+            temporal_frequency = product.temporal.default_frequency
+        options = {option.name: option.default for option in self.options}
+        options.update(request.options)
         if (
-            request.temporal_frequency is None
-            and product.temporal.default_frequency is not None
+            temporal_frequency == request.temporal_frequency
+            and options == request.options
         ):
-            return replace(
-                request,
-                temporal_frequency=product.temporal.default_frequency,
-            )
-        return request
+            return request
+        return replace(
+            request,
+            temporal_frequency=temporal_frequency,
+            options=options,
+        )
 
 
 def _configuration_name(value: object, name: str) -> str:

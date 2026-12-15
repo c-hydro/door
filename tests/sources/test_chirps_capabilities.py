@@ -14,7 +14,7 @@ from door.core import (
     SupportStatus,
     UnsupportedSelectionError,
 )
-from door.sources.chirps import CHIRPSDataSource
+from door.sources.chirps import CHIRPSDataSource, _validate_request
 
 
 def _request(
@@ -24,6 +24,7 @@ def _request(
     variables=("precipitation",),
     qualifiers=None,
     aggregations=None,
+    options=None,
 ):
     """Build one provider-bound request for static capability validation."""
     return DownloadRequest(
@@ -33,6 +34,7 @@ def _request(
         temporal_frequency=frequency,
         aggregations={} if aggregations is None else aggregations,
         qualifiers={} if qualifiers is None else qualifiers,
+        options={} if options is None else options,
     )
 
 
@@ -46,6 +48,9 @@ class TestCHIRPSCapabilities:
         assert capabilities.status is SupportStatus.EXPERIMENTAL
         assert capabilities.credential_mechanisms == (CredentialMechanism.NONE,)
         assert capabilities.optional_dependency_group == "raster"
+        assert capabilities.options[0].name == "get_prelim"
+        assert capabilities.options[0].value_type == (bool,)
+        assert capabilities.options[0].default is True
 
     def test_source_has_one_default_product_and_one_variable(self):
         product = CHIRPSDataSource.source_capabilities().products[0]
@@ -115,3 +120,49 @@ class TestCHIRPSCapabilities:
 
     def test_source_remains_abstract_until_retrieval_is_implemented(self):
         assert inspect.isabstract(CHIRPSDataSource)
+
+
+class TestCHIRPSRequestValidation:
+    """Verify conditional selectors and operational options specific to CHIRPS."""
+
+    @pytest.mark.parametrize("disaggregation", [None, "rnl", "sat"])
+    def test_daily_disaggregation_is_optional_and_validated(self, disaggregation):
+        qualifiers = (
+            {}
+            if disaggregation is None
+            else {"daily_disaggregation": disaggregation}
+        )
+
+        assert _validate_request(
+            _request(frequency="daily", qualifiers=qualifiers)
+        ) is None
+
+    @pytest.mark.parametrize("frequency", ["pentadal", "dekadal", "monthly"])
+    def test_daily_disaggregation_is_rejected_for_other_frequencies(self, frequency):
+        request = _request(
+            frequency=frequency,
+            qualifiers={"daily_disaggregation": "sat"},
+        )
+
+        with pytest.raises(RequestValidationError, match="only for daily"):
+            _validate_request(request)
+
+    @pytest.mark.parametrize("get_prelim", [True, False])
+    def test_get_prelim_accepts_only_boolean_values(self, get_prelim):
+        assert _validate_request(
+            _request(options={"get_prelim": get_prelim})
+        ) is None
+
+    def test_get_prelim_default_is_materialized_by_source_capabilities(self):
+        resolved = CHIRPSDataSource.source_capabilities().resolve_request(_request())
+
+        assert resolved.options == {"get_prelim": True}
+
+    @pytest.mark.parametrize("get_prelim", [1, 0, "true", None])
+    def test_get_prelim_rejects_non_boolean_values(self, get_prelim):
+        with pytest.raises(RequestValidationError, match="must have type: bool"):
+            _validate_request(_request(options={"get_prelim": get_prelim}))
+
+    def test_unknown_operational_options_are_rejected(self):
+        with pytest.raises(RequestValidationError, match="unsupported options"):
+            _validate_request(_request(options={"timeout": 30}))
