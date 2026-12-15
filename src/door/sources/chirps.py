@@ -450,6 +450,3 @@ def _combine_assets(rasters: list[xr.DataArray]) -> xr.DataArray:
         skipna=False,
         keep_attrs=True,
     )
-
-
-# Create a small download request for manual testing.

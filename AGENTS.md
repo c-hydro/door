@@ -77,6 +77,11 @@
   delete tests merely to make a change pass.
 - Tests must be included in pull-request CI. Provider mocks and synthetic local fixtures
   run in normal CI; real provider smoke tests run only on a schedule or manual dispatch.
+- Do not run live provider tests as part of routine implementation verification. They
+  are comparatively expensive health checks for provider reachability and live format
+  compatibility, not code-regression tests. Run them only when the task explicitly
+  concerns source health, provider availability, live provider behavior, or changes to
+  the live-test contract; otherwise rely on mocked provider and fixture-based tests.
 - Add clean sdist/wheel build, installation, minimal-import, and PyPI publication checks
   as release infrastructure is implemented.
 
