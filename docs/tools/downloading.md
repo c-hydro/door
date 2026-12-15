@@ -56,6 +56,11 @@ writes each payload, and owns result and payload cleanup. A custom mapper may be
 as `mapper=` during facade construction. Persistence failures expose their partial
 `PersistenceReport`; provider failures remain provider failures.
 
+`get_last_ts()` performs live source availability discovery before comparing it with
+destination completeness. Operational options retained by the facade are passed to the
+source discovery method. For CHIRPS, omitted or true `get_prelim` discovers the latest
+preliminary daily timestep; false restricts discovery to finalized data.
+
 ## Defaults and call overrides
 
 `build_request()` is available when an application needs to inspect the exact provider

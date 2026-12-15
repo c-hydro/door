@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import datetime as dt
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -38,6 +40,14 @@ from door.utils.io import open_raster, set_raster_nodata
 
 _FTP_HOST = "ftp.chc.ucsb.edu"
 _FTP_ROOT = f"ftp://{_FTP_HOST}/products/CHIRPS/v3.0"
+_DAILY_PRELIMINARY_DIRECTORY = "/products/CHIRPS/v3.0/daily/prelim/sat"
+_DAILY_PRELIMINARY_PATTERN = re.compile(
+    r"chirps-v3\.0\.prelim\.(\d{4})\.(\d{2})\.(\d{2})\.tif$"
+)
+_DAILY_FINAL_DIRECTORY = "/products/CHIRPS/v3.0/daily/final/sat/cogs"
+_DAILY_FINAL_PATTERN = re.compile(
+    r"chirps-v3\.0\.sat\.(\d{4})\.(\d{2})\.(\d{2})\.cog$"
+)
 
 
 class CHIRPSDataSource(DataSource):
@@ -94,6 +104,39 @@ class CHIRPSDataSource(DataSource):
                 "'daily_disaggregation' is supported only for daily CHIRPS requests"
             )
         return replace(request, qualifiers=qualifiers)
+
+    def get_last_published_ts(
+        self,
+        *,
+        options: Mapping[str, Any] | None = None,
+    ) -> Day:
+        """Discover the newest daily timestep for the configured publication policy.
+
+        Args:
+            options: Operational source options. `get_prelim` defaults to `True`; set
+                it to `False` to consider finalized data only.
+
+        Returns:
+            Latest satellite preliminary day when preliminary fallback is enabled,
+            otherwise the latest finalized satellite day.
+
+        Raises:
+            ProviderError: If the FTP directory cannot be reached or listed.
+            DataValidationError: If the provider listing contains no recognizable
+                daily asset.
+            RequestValidationError: If `get_prelim` is not boolean.
+
+        Note:
+            This is a live FTP discovery operation. It does not download raster data.
+        """
+        if options is not None and not isinstance(options, Mapping):
+            raise RequestValidationError("'options' must be a mapping or None")
+        options = {} if options is None else options
+        get_prelim = options.get("get_prelim", True)
+        if not isinstance(get_prelim, bool):
+            raise RequestValidationError("option 'get_prelim' must have type: bool")
+        with FTPTransport(_FTP_HOST) as ftp:
+            return _last_daily_day(ftp, preliminary=get_prelim)
 
     def _fetch_data(
         self,
@@ -179,7 +222,7 @@ def _plan_assets(request: DownloadRequest, timestep: Day | Dekad | Month) -> _As
         if get_prelim and disaggregation == "sat":
             preliminary = (
                 f"{_FTP_ROOT}/daily/prelim/sat/{year}/"
-                f"chirps-v3.0.sat.{year:04d}.{month:02d}.{day:02d}.tif"
+                f"chirps-v3.0.prelim.{year:04d}.{month:02d}.{day:02d}.tif"
             )
             candidates += ((PublicationState.PRELIMINARY, (preliminary,)),)
         return candidates
@@ -236,6 +279,34 @@ def _pentad_url(
     return (
         f"{_FTP_ROOT}/{directory}/"
         f"chirps-v3.0.{year:04d}.{month:02d}.{pentad}.{extension}"
+    )
+
+
+def _last_daily_day(ftp: FTPTransport, *, preliminary: bool) -> Day:
+    """Return the newest daily satellite timestep from FTP listings."""
+    root = _DAILY_PRELIMINARY_DIRECTORY if preliminary else _DAILY_FINAL_DIRECTORY
+    pattern = _DAILY_PRELIMINARY_PATTERN if preliminary else _DAILY_FINAL_PATTERN
+    year_directories = []
+    for name in ftp.list_names(root):
+        final_component = name.rstrip("/").rsplit("/", 1)[-1]
+        if final_component.isdigit() and len(final_component) == 4:
+            year_directories.append((int(final_component), name.rstrip("/")))
+
+    for _, directory in sorted(year_directories, reverse=True):
+        published_dates = []
+        for name in ftp.list_names(directory):
+            match = pattern.search(name)
+            if match is None:
+                continue
+            try:
+                published_dates.append(dt.datetime(*(int(value) for value in match.groups())))
+            except ValueError:
+                continue
+        if published_dates:
+            return Day.from_date(max(published_dates))
+
+    raise DataValidationError(
+        "CHIRPS daily listing contains no recognizable raster assets"
     )
 
 

@@ -9,8 +9,14 @@ import xarray as xr
 from d3tools.spatial import BoundingBox
 from d3tools.timestepping import Day, Dekad, Month, TimeRange
 
-from door.core import AbsenceReason, DownloadRequest, PublicationState
-from door.sources.chirps import CHIRPSDataSource, _plan_assets
+from door.core import (
+    AbsenceReason,
+    DataValidationError,
+    DownloadRequest,
+    PublicationState,
+    RequestValidationError,
+)
+from door.sources.chirps import CHIRPSDataSource, _last_daily_day, _plan_assets
 
 
 def _request(*, frequency, start, end=None, qualifiers=None, options=None):
@@ -42,7 +48,7 @@ def test_daily_plan_prefers_final_cog_then_satellite_preliminary_tiff():
             PublicationState.PRELIMINARY,
             (
                 "ftp://ftp.chc.ucsb.edu/products/CHIRPS/v3.0/daily/prelim/sat/"
-                "2023/chirps-v3.0.sat.2023.01.02.tif",
+                "2023/chirps-v3.0.prelim.2023.01.02.tif",
             ),
         ),
     )
@@ -204,3 +210,85 @@ def test_fetch_propagates_unexpected_retrieval_failures(monkeypatch):
     with pytest.raises(RuntimeError, match="programming failure"):
         with result:
             list(result)
+
+
+def test_last_daily_day_uses_newest_valid_preliminary_file_in_newest_year():
+    class FakeTransport:
+        def list_names(self, directory):
+            listings = {
+                "/products/CHIRPS/v3.0/daily/prelim/sat": (
+                    "/products/CHIRPS/v3.0/daily/prelim/sat/netcdf",
+                    "/products/CHIRPS/v3.0/daily/prelim/sat/2025",
+                    "/products/CHIRPS/v3.0/daily/prelim/sat/2026",
+                ),
+                "/products/CHIRPS/v3.0/daily/prelim/sat/2026": (
+                    "README.txt",
+                    "chirps-v3.0.prelim.2026.12.09.tif",
+                    "chirps-v3.0.prelim.2026.12.10.tif",
+                    "chirps-v3.0.prelim.2026.13.01.tif",
+                ),
+            }
+            return listings[directory]
+
+    assert _last_daily_day(FakeTransport(), preliminary=True) == Day.from_date(
+        dt.datetime(2026, 12, 10)
+    )
+
+
+@pytest.mark.parametrize(
+    ("options", "preliminary"),
+    [(None, True), ({}, True), ({"get_prelim": True}, True), ({"get_prelim": False}, False)],
+)
+def test_get_last_published_ts_honors_options_and_closes_transport(
+    monkeypatch, options, preliminary
+):
+    transports = []
+
+    class FakeTransport:
+        def __init__(self, host):
+            self.host = host
+            self.closed = False
+            transports.append(self)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.closed = True
+
+    expected = Day.from_date(dt.datetime(2026, 12, 10))
+    monkeypatch.setattr("door.sources.chirps.FTPTransport", FakeTransport)
+    calls = []
+
+    def last_daily_day(ftp, *, preliminary):
+        calls.append((ftp, preliminary))
+        return expected
+
+    monkeypatch.setattr("door.sources.chirps._last_daily_day", last_daily_day)
+
+    assert CHIRPSDataSource().get_last_published_ts(options=options) == expected
+    assert len(transports) == 1
+    assert transports[0].host == "ftp.chc.ucsb.edu"
+    assert transports[0].closed
+    assert calls == [(transports[0], preliminary)]
+
+
+def test_last_daily_day_rejects_unrecognizable_listing():
+    class FakeTransport:
+        def list_names(self, directory):
+            if directory.endswith("sat"):
+                return ("/products/CHIRPS/v3.0/daily/prelim/sat/2026",)
+            return ("README.txt", "unexpected-name.tif")
+
+    with pytest.raises(DataValidationError, match="contains no recognizable raster assets"):
+        _last_daily_day(FakeTransport(), preliminary=True)
+
+
+def test_get_last_published_ts_rejects_invalid_get_prelim_option():
+    with pytest.raises(RequestValidationError, match="must have type: bool"):
+        CHIRPSDataSource().get_last_published_ts(options={"get_prelim": "yes"})
+
+
+def test_get_last_published_ts_rejects_non_mapping_options():
+    with pytest.raises(RequestValidationError, match="must be a mapping"):
+        CHIRPSDataSource().get_last_published_ts(options=["get_prelim"])

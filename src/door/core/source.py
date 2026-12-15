@@ -115,8 +115,16 @@ class DataSource(ABC):
         save_to_d3dataset(result, destination, mapper)
         return None
 
-    def get_last_published_ts(self) -> TimeStep | TimeRange:
+    def get_last_published_ts(
+        self,
+        *,
+        options: Mapping[str, Any] | None = None,
+    ) -> TimeStep | TimeRange:
         """Discover the most recent output currently available from the provider.
+
+        Args:
+            options: Operational source options that affect publication selection.
+                Sources may ignore options that do not affect availability.
 
         Returns:
             The provider's most recent published timestep or range.
@@ -129,6 +137,7 @@ class DataSource(ABC):
         Note:
             This is a live discovery operation, not static capability metadata.
         """
+        del options
         raise NotImplementedError(
             f"{type(self).__name__} does not implement availability discovery"
         )

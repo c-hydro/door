@@ -49,6 +49,14 @@ constructing the source, and calling `fetch()` must not connect, authenticate, s
 files, or download data. Those operations start when the returned result is entered and
 iterated.
 
+Operational workflows also use `get_last_published_ts()` to determine the provider
+input boundary before comparing it with destination completeness. This method is an
+explicit live operation. It accepts the facade's operational `options`; a source whose
+publication policy depends on an option must honor it. CHIRPS returns the newest daily
+preliminary timestep when `get_prelim` is omitted or true, and the newest finalized
+satellite day when it is false. Discovery lists provider directories and does not
+download raster content.
+
 ## Capabilities, validation, and request resolution
 
 `SourceCapabilities` is both the discoverable catalogue and the static request schema.
@@ -163,7 +171,7 @@ source working until the new source passes its complete test boundary.
 6. Reuse shared transports and I/O helpers. Keep connections and bundled assets alive
    only as long as their provider unit requires.
 7. Add capability, planning, mocked retrieval, fixture decode, source lifecycle,
-   failure, facade registration, and end-to-end workflow tests.
+   failure, availability-discovery, facade registration, and end-to-end workflow tests.
 8. Register a lazy loader in `door.sources.register_builtin_sources()`. Importing
    `door` may register the loader but must not import the provider module.
 9. Remove the source from `door.legacy_sources.registry` only when the new path passes.
@@ -212,11 +220,14 @@ normal CI suite runs that test. Marking capabilities `STABLE` before adding the 
 causes the gate to fail.
 
 Real-provider checks belong under `tests/live` and must be opt-in. The CHIRPS health
-check verifies that a fixed final COG remains reachable, decodable, spatially valid,
-and non-empty. `.github/workflows/source-health.yml` runs it every Monday and Thursday
-and supports manual dispatch. A failure fails the workflow and creates or updates the
-open `CHIRPS source health check failed` issue. A live failure is an investigation
-signal; it must not automatically retire or downgrade the source.
+check covers finalized `sat` and `rnl` daily COGs, the finalized pentad pair used for a
+dekad, and a finalized monthly COG. It discovers and decodes the newest preliminary
+daily TIFF, complete preliminary pentad pair, and preliminary monthly TIFF. It also
+checks both preliminary-enabled and final-only `get_last_published_ts()` behavior.
+`.github/workflows/source-health.yml` runs it every Monday and Thursday and supports
+manual dispatch. A failure fails the workflow and creates or updates the open `CHIRPS
+source health check failed` issue. A live failure is an investigation signal; it must
+not automatically retire or downgrade the source.
 
 Before changing a source to `stable`, also provide the ownership, source documentation,
 mocked provider tests, fixture decode tests, and explicit live smoke-test policy required

@@ -32,6 +32,8 @@ class _FTPClient(Protocol):
         blocksize: int,
     ) -> object: ...
 
+    def nlst(self, directory: str) -> list[str]: ...
+
     def quit(self) -> object: ...
 
     def close(self) -> object: ...
@@ -171,6 +173,46 @@ class FTPTransport:
         partial_path.unlink(missing_ok=True)
         raise TransportError(
             f"FTP download from {self.host} failed after "
+            f"{self.retry.max_attempts} attempts"
+        ) from last_error
+
+    def list_names(self, directory: str) -> tuple[str, ...]:
+        """List names in one FTP directory with bounded retries.
+
+        Args:
+            directory: Absolute or login-relative provider directory.
+
+        Returns:
+            Names returned by the FTP server, in provider order.
+
+        Raises:
+            AssetNotPublished: If the server reports FTP status 550.
+            AuthenticationError: If login is rejected with FTP status 530.
+            AuthorizationError: If another permanent permission failure occurs.
+            TransportError: If transient failures exhaust the retry policy.
+            ValueError: If `directory` is empty.
+        """
+        if not isinstance(directory, str) or not directory.strip():
+            raise ValueError("directory must be a non-empty string")
+        directory = directory.strip()
+        last_error: Exception | None = None
+        for attempt in range(1, self.retry.max_attempts + 1):
+            try:
+                client = self._connected_client()
+                try:
+                    return tuple(client.nlst(directory))
+                except ftplib.error_perm as error:
+                    self._raise_permanent_error(error, directory)
+            except (AssetNotPublished, AuthenticationError, AuthorizationError):
+                raise
+            except (ftplib.error_temp, EOFError, OSError) as error:
+                last_error = error
+                self._discard_client()
+                if attempt == self.retry.max_attempts:
+                    break
+                self._sleep(self.retry.delay(attempt))
+        raise TransportError(
+            f"FTP listing from {self.host} failed after "
             f"{self.retry.max_attempts} attempts"
         ) from last_error
 

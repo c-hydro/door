@@ -415,7 +415,9 @@ class DOORDownloader:
             ProviderError: If live provider availability discovery fails.
         """
         source = self._resolve_data_source()
-        last_ts_input = source.get_last_published_ts()
+        last_ts_input = source.get_last_published_ts(
+            options=self._request_defaults["options"]
+        )
         availability_range = ts.TimeRange(last_ts_input.start, last_ts_input.end)
         request = source.source_capabilities().resolve_request(
             self.build_request(availability_range)
