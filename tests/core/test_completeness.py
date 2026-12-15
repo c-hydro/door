@@ -2,6 +2,7 @@
 
 import datetime as dt
 
+from d3tools.spatial import BoundingBox
 from d3tools.timestepping import TimeRange
 
 from door.core import (
@@ -20,6 +21,7 @@ def test_cases_cover_variables_aggregations_tiles_state_and_identity():
         product="analysis",
         variables=("rain", "temperature"),
         time=TimeRange(dt.datetime(2024, 1, 1), dt.datetime(2024, 1, 2)),
+        bounds=BoundingBox(-180, -90, 180, 90),
         temporal_frequency="daily",
         aggregations={"rain": "sum", "temperature": "mean"},
         qualifiers={"version": "v2"},
@@ -52,6 +54,7 @@ def test_cases_use_placeholders_for_unspecified_aggregation_and_tiles():
         product=None,
         variables=("rain",),
         time=TimeRange(dt.datetime(2024, 1, 1), dt.datetime(2024, 1, 2)),
+        bounds=BoundingBox(-180, -90, 180, 90),
     )
 
     cases = destination_cases(request, object())

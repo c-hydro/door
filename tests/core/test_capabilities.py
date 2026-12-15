@@ -27,6 +27,7 @@ def _request(**overrides):
     values = {
         "variables": ("rain",),
         "time": TimeRange(dt.datetime(2026, 1, 1), dt.datetime(2026, 1, 2)),
+        "bounds": BoundingBox(-180, -90, 180, 90),
         "temporal_frequency": "daily",
     }
     values.update(overrides)

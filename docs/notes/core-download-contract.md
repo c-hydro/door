@@ -68,7 +68,7 @@ configuration compatibility, and common selection. It is not the complete data i
   payload.
 - temporal frequency and aggregations are explicit structured selectors because the core
   uses them for output periods, validation, identity, and persistence;
-- spatial bounds are explicit structured selectors; tiling and output partitioning are
+- spatial bounds are required structured selectors; tiling and output partitioning are
   deferred until concrete source requirements establish their semantics;
 - validated qualifiers represent source-specific identity dimensions that do not fit
   those common concepts, such as processing version, consolidation level, t-value,

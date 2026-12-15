@@ -22,8 +22,8 @@ class DownloadRequest:
     Attributes:
         variables: One or more requested variable names.
         time: Desired output range expressed with the public d3tools time model.
+        bounds: Required requested spatial extent.
         product: Optional source-defined dataset family or collection.
-        bounds: Optional requested spatial extent.
         temporal_frequency: Optional output frequency such as ``"daily"`` or
             ``"dekadal"``.
         aggregations: Variables mapped to explicitly requested temporal aggregation
@@ -42,8 +42,8 @@ class DownloadRequest:
 
     variables: Sequence[str]
     time: TimeRange
+    bounds: BoundingBox
     product: str | None = None
-    bounds: BoundingBox | None = None
     temporal_frequency: str | None = None
     aggregations: Mapping[str, str] = field(default_factory=dict)
     qualifiers: Mapping[str, Any] = field(default_factory=dict)
@@ -68,16 +68,13 @@ class DownloadRequest:
             raise RequestValidationError("'time' start must not be after its end")
         object.__setattr__(self, "time", TimeRange(self.time.start, self.time.end))
 
-        if self.bounds is not None:
-            if not isinstance(self.bounds, BoundingBox):
-                raise RequestValidationError(
-                    "'bounds' must be a d3tools BoundingBox or None"
-                )
-            object.__setattr__(
-                self,
-                "bounds",
-                BoundingBox(*self.bounds.bbox, datum=self.bounds.crs),
-            )
+        if not isinstance(self.bounds, BoundingBox):
+            raise RequestValidationError("'bounds' must be a d3tools BoundingBox")
+        object.__setattr__(
+            self,
+            "bounds",
+            BoundingBox(*self.bounds.bbox, datum=self.bounds.crs),
+        )
 
         object.__setattr__(
             self,

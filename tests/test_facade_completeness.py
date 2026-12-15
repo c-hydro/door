@@ -3,6 +3,7 @@
 import datetime as dt
 
 import pytest
+from d3tools.spatial import BoundingBox
 from d3tools.timestepping import Day
 
 from door.base_downloaders import DOORDownloader
@@ -60,6 +61,7 @@ def _facade(destination, source_type=_AvailableSource):
         source="SYNTHETIC",
         source_registry=registry,
         variables=("rain", "temperature"),
+        bounds=BoundingBox(-180, -90, 180, 90),
     )
     facade.destination = destination
     return facade

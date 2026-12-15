@@ -3,6 +3,7 @@
 import datetime as dt
 
 import pytest
+from d3tools.spatial import BoundingBox
 from d3tools.timestepping import TimeRange
 
 from door.base_downloaders import DOORDownloader
@@ -51,6 +52,7 @@ def _facade(source_type=_RecordingSource, **kwargs):
         source="SYNTHETIC",
         source_registry=registry,
         variables=("rain",),
+        bounds=BoundingBox(-180, -90, 180, 90),
         **kwargs,
     )
 

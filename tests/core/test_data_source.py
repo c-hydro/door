@@ -3,6 +3,7 @@
 import datetime as dt
 
 import pytest
+from d3tools.spatial import BoundingBox
 from d3tools.timestepping import Day, TimeRange
 
 from door.core import (
@@ -161,6 +162,7 @@ def _monitoring_request(**overrides) -> DownloadRequest:
             dt.datetime(2024, 1, 1),
             dt.datetime(2024, 1, 2),
         ),
+        "bounds": BoundingBox(-180, -90, 180, 90),
     }
     values.update(overrides)
     return DownloadRequest(**values)
@@ -173,6 +175,7 @@ def _forecast_request() -> DownloadRequest:
         product=None,
         variables=("rain",),
         time=TimeRange(issue_time, issue_time),
+        bounds=BoundingBox(-180, -90, 180, 90),
     )
 
 

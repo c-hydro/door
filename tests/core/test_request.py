@@ -13,6 +13,7 @@ def _request(**overrides):
     values = {
         "variables": ("rain",),
         "time": TimeRange(dt.datetime(2026, 1, 1), dt.datetime(2026, 1, 2)),
+        "bounds": BoundingBox(-180, -90, 180, 90),
     }
     values.update(overrides)
     return DownloadRequest(**values)
@@ -25,7 +26,7 @@ class TestDownloadRequest:
         request = _request()
 
         assert request.product is None
-        assert request.bounds is None
+        assert request.bounds.bbox == (-180, -90, 180, 90)
         assert request.temporal_frequency is None
         assert request.aggregations == {}
         assert request.qualifiers == {}
@@ -80,3 +81,13 @@ class TestDownloadRequest:
     def test_rejects_invalid_bounds_type(self):
         with pytest.raises(RequestValidationError, match="BoundingBox"):
             _request(bounds=[1, 2, 3, 4])
+
+    def test_requires_bounds(self):
+        with pytest.raises(TypeError, match="bounds"):
+            DownloadRequest(
+                variables=("rain",),
+                time=TimeRange(
+                    dt.datetime(2026, 1, 1),
+                    dt.datetime(2026, 1, 2),
+                ),
+            )
