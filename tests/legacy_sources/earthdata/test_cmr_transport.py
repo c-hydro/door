@@ -5,8 +5,8 @@ import datetime as dt
 from d3tools.spatial import BoundingBox
 from d3tools.timestepping import TimeRange
 
-from door.data_sources.earthdata import cmr_downloader
-from door.data_sources.earthdata.cmr_downloader import CMRDownloader
+from door.legacy_sources.earthdata import cmr_downloader
+from door.legacy_sources.earthdata.cmr_downloader import CMRDownloader
 
 
 class _CMRDownloader(CMRDownloader):

@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-from door.data_sources.dwd import icon_downloader
-from door.data_sources.dwd.icon_downloader import ICONDownloader
+from door.legacy_sources.dwd import icon_downloader
+from door.legacy_sources.dwd.icon_downloader import ICONDownloader
 
 
 class TestIconDownloaderOptions:

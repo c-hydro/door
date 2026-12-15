@@ -1,6 +1,6 @@
 """Tests for the provider-independent DOORDownloader construction seam."""
 
-from door.base_downloaders import DOORDownloader, LegacyDownloader
+from door.base_downloaders import LegacyDownloader
 from door.core import (
     DataSource,
     DataSourceRegistry,
@@ -11,6 +11,7 @@ from door.core import (
     TemporalCapabilities,
     TimeModel,
 )
+from door.core.downloader import DOORDownloader
 
 
 class _SyntheticSource(DataSource):

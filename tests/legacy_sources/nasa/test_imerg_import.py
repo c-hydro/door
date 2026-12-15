@@ -16,10 +16,10 @@ def test_nasa_package_import_does_not_scan_filesystem(monkeypatch):
         return original_isfile(path)
 
     monkeypatch.setattr("os.path.isfile", reject_operational_scan)
-    sys.modules.pop("door.data_sources.nasa.imerg_downloader", None)
-    sys.modules.pop("door.data_sources.nasa", None)
+    sys.modules.pop("door.legacy_sources.nasa.imerg_downloader", None)
+    sys.modules.pop("door.legacy_sources.nasa", None)
 
-    nasa = importlib.import_module("door.data_sources.nasa")
+    nasa = importlib.import_module("door.legacy_sources.nasa")
 
     assert nasa.__all__ == ["IMERGDownloader"]
     assert nasa.IMERGDownloader.__name__ == "IMERGDownloader"

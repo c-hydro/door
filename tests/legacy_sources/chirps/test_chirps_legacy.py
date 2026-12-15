@@ -9,8 +9,8 @@ import xarray as xr
 from d3tools.spatial import BoundingBox
 from d3tools.timestepping import Dekad
 
-from door.data_sources.chirps import chirps_downloader
-from door.data_sources.chirps.chirps_downloader import CHIRPSDownloader
+from door.legacy_sources.chirps import chirps_downloader
+from door.legacy_sources.chirps.chirps_downloader import CHIRPSDownloader
 
 
 def _pentad(value: float, *, nodata: bool = False) -> xr.DataArray:

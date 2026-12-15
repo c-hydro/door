@@ -1,6 +1,6 @@
 """Tests for bounded EDOGDO directory retrieval."""
 
-from door.data_sources.edogdo import edogdo_downloader
+from door.legacy_sources.edogdo import edogdo_downloader
 
 
 class _Response:

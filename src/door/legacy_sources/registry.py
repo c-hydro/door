@@ -18,63 +18,63 @@ class _SourceSpec:
 
 
 _SOURCE_SPECS = {
-    "CDSE": _SourceSpec("door.data_sources.cdse.cdse_downloader", "CDSEDownloader", "cdse"),
+    "CDSE": _SourceSpec("door.legacy_sources.cdse.cdse_downloader", "CDSEDownloader", "cdse"),
     "CDSE-S3": _SourceSpec(
-        "door.data_sources.cdse.cdses3_downloader", "CDSES3Downloader", "cdse-s3"
+        "door.legacy_sources.cdse.cdses3_downloader", "CDSES3Downloader", "cdse-s3"
     ),
     "CHIRPS": _SourceSpec(
-        "door.data_sources.chirps.chirps_downloader", "CHIRPSDownloader", "raster"
+        "door.legacy_sources.chirps.chirps_downloader", "CHIRPSDownloader", "raster"
     ),
     "CHRS": _SourceSpec(
-        "door.data_sources.persiann.chrs_downloader", "CHRSDownloader", "raster"
+        "door.legacy_sources.persiann.chrs_downloader", "CHRSDownloader", "raster"
     ),
     "DROPS2": _SourceSpec(
-        "door.data_sources.drops2.drops2_downloader", "DROPS2Downloader", "drops"
+        "door.legacy_sources.drops2.drops2_downloader", "DROPS2Downloader", "drops"
     ),
     "E-OBS": _SourceSpec(
-        "door.data_sources.eobs.eobs_downloader", "EOBSDownloader", "netcdf"
+        "door.legacy_sources.eobs.eobs_downloader", "EOBSDownloader", "netcdf"
     ),
     "EDOGDO": _SourceSpec(
-        "door.data_sources.edogdo.edogdo_downloader", "EDOGDODownloader", "raster"
+        "door.legacy_sources.edogdo.edogdo_downloader", "EDOGDODownloader", "raster"
     ),
     "ERA5": _SourceSpec(
-        "door.data_sources.cds.era5_downloader", "ERA5Downloader", "cds"
+        "door.legacy_sources.cds.era5_downloader", "ERA5Downloader", "cds"
     ),
     "GLOFAS": _SourceSpec(
-        "door.data_sources.cds.glofas_downloader", "GLOFASDownloader", "cds"
+        "door.legacy_sources.cds.glofas_downloader", "GLOFASDownloader", "cds"
     ),
     "GRACE": _SourceSpec(
-        "door.data_sources.earthdata.grace_downloader", "GRACEDownloader", "earthdata"
+        "door.legacy_sources.earthdata.grace_downloader", "GRACEDownloader", "earthdata"
     ),
     "HSAF": _SourceSpec(
-        "door.data_sources.hsaf.hsaf_downloader", "HSAFDownloader", "raster"
+        "door.legacy_sources.hsaf.hsaf_downloader", "HSAFDownloader", "raster"
     ),
     "ICON": _SourceSpec(
-        "door.data_sources.dwd.icon_downloader", "ICONDownloader", "forecast-grib"
+        "door.legacy_sources.dwd.icon_downloader", "ICONDownloader", "forecast-grib"
     ),
     "JAXA": _SourceSpec(
-        "door.data_sources.jaxa.gsmap_downloader", "GSMAPDownloader", "raster"
+        "door.legacy_sources.jaxa.gsmap_downloader", "GSMAPDownloader", "raster"
     ),
     "JRA": _SourceSpec(
-        "door.data_sources.jra.jra_downloader", "JRADownloader", "netcdf"
+        "door.legacy_sources.jra.jra_downloader", "JRADownloader", "netcdf"
     ),
     "LSA-SAF": _SourceSpec(
-        "door.data_sources.lsa_saf.lsasaf_downloader", "LSASAFDownloader", "netcdf"
+        "door.legacy_sources.lsa_saf.lsasaf_downloader", "LSASAFDownloader", "netcdf"
     ),
     "MERRA2": _SourceSpec(
-        "door.data_sources.earthdata.merra2_downloader", "MERRA2Downloader", "earthdata"
+        "door.legacy_sources.earthdata.merra2_downloader", "MERRA2Downloader", "earthdata"
     ),
     "MODIS": _SourceSpec(
-        "door.data_sources.earthdata.viirsmodis_downloader", "MODISDownloader", "earthdata-hdf"
+        "door.legacy_sources.earthdata.viirsmodis_downloader", "MODISDownloader", "earthdata-hdf"
     ),
     "NOAA": _SourceSpec(
-        "door.data_sources.noaa.noaa_downloader", "NOAADownloader", "netcdf"
+        "door.legacy_sources.noaa.noaa_downloader", "NOAADownloader", "netcdf"
     ),
     "VIIRS": _SourceSpec(
-        "door.data_sources.earthdata.viirsmodis_downloader", "VIIRSDownloader", "earthdata-hdf"
+        "door.legacy_sources.earthdata.viirsmodis_downloader", "VIIRSDownloader", "earthdata-hdf"
     ),
     "ecmwf-opendata": _SourceSpec(
-        "door.data_sources.ecmwf_opendata.ecmwf_opendata_downloader",
+        "door.legacy_sources.ecmwf_opendata.ecmwf_opendata_downloader",
         "ECMWFOpenDataDownloader",
         "forecast-grib",
     ),

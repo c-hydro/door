@@ -2,7 +2,7 @@
 
 import datetime as dt
 
-from door.data_sources.jra.jra_downloader import JRADownloader
+from door.legacy_sources.jra.jra_downloader import JRADownloader
 
 
 class _Response:

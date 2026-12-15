@@ -7,7 +7,6 @@ import pytest
 from d3tools.spatial import BoundingBox
 from d3tools.timestepping import TimeRange
 
-from door.base_downloaders import DOORDownloader
 from door.core import (
     DataSource,
     DataSourceRegistry,
@@ -20,6 +19,7 @@ from door.core import (
     TemporalCapabilities,
     TimeModel,
 )
+from door.core.downloader import DOORDownloader
 
 
 class _SyntheticSource(DataSource):

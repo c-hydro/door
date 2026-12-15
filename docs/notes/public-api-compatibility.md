@@ -12,8 +12,12 @@ DOOR 3 exposes three deliberate public surfaces:
 
 Both `door.__all__` and `door.core.__all__` are explicit. Importing `door` does not load
 concrete provider modules. Accessing a legacy provider class at the package root or under
-`door.data_sources` loads only that provider's module and reports its required optional
+`door.legacy_sources` loads only that provider's module and reports its required optional
 dependency group if loading fails.
+
+The new facade is implemented in `door.core.downloader`; `door.base_downloaders` is
+reserved for the legacy class hierarchy. The package-root exports remain the supported
+user-facing imports.
 
 ## Deprecation rules
 

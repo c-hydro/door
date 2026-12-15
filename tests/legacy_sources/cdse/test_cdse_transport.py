@@ -1,6 +1,6 @@
 """Tests for bounded CDSE token retrieval."""
 
-from door.data_sources.cdse import cdse_downloader
+from door.legacy_sources.cdse import cdse_downloader
 
 
 class _Response:

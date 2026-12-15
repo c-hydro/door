@@ -6,7 +6,6 @@ import pytest
 from d3tools.spatial import BoundingBox
 from d3tools.timestepping import Day, TimeRange
 
-from door.base_downloaders import DOORDownloader
 from door.core import (
     AbsenceEvent,
     AbsenceReason,
@@ -23,6 +22,7 @@ from door.core import (
     TemporalCapabilities,
     TimeModel,
 )
+from door.core.downloader import DOORDownloader
 
 
 class _Destination:
@@ -82,7 +82,7 @@ def test_get_data_uses_fetch_result_and_returns_none(monkeypatch):
     calls = []
     monkeypatch.setattr(facade, "fetch", lambda *args, **kwargs: result)
     monkeypatch.setattr(
-        "door.base_downloaders.save_to_d3dataset",
+        "door.core.downloader.save_to_d3dataset",
         lambda value, target, mapper: calls.append((value, target, mapper)),
     )
 
@@ -160,7 +160,7 @@ def test_call_destination_does_not_replace_retained_destination(monkeypatch):
     override = _Destination()
     facade = _facade(destination=retained)
     monkeypatch.setattr(
-        "door.base_downloaders.save_to_d3dataset",
+        "door.core.downloader.save_to_d3dataset",
         lambda result, destination, mapper: result.close(),
     )
     monkeypatch.setattr(facade, "_coerce_destination", lambda value: value)

@@ -1,14 +1,14 @@
 """Regression tests for side-effect-free legacy downloader construction."""
 
 from door.base_downloaders import FTPDownloader
-from door.data_sources.cds.cds_downloader import CDSDownloader
-from door.data_sources.cdse.cdse_downloader import CDSEDownloader
-from door.data_sources.cdse.cdses3_downloader import CDSES3Downloader
-from door.data_sources.ecmwf_opendata.ecmwf_opendata_downloader import (
+from door.legacy_sources.cds.cds_downloader import CDSDownloader
+from door.legacy_sources.cdse.cdse_downloader import CDSEDownloader
+from door.legacy_sources.cdse.cdses3_downloader import CDSES3Downloader
+from door.legacy_sources.ecmwf_opendata.ecmwf_opendata_downloader import (
     ECMWFOpenDataDownloader,
 )
-from door.data_sources.hsaf.hsaf_downloader import HSAFDownloader
-from door.data_sources.jaxa.gsmap_downloader import GSMAPDownloader
+from door.legacy_sources.hsaf.hsaf_downloader import HSAFDownloader
+from door.legacy_sources.jaxa.gsmap_downloader import GSMAPDownloader
 
 
 class _FTPDownloader(FTPDownloader):
@@ -57,7 +57,7 @@ def test_ftp_connect_and_close_are_explicit(monkeypatch):
 
 def test_cds_constructor_does_not_create_client(monkeypatch):
     monkeypatch.setattr(
-        "door.data_sources.cds.cds_downloader.cdsapi.Client", _unexpected_side_effect
+        "door.legacy_sources.cds.cds_downloader.cdsapi.Client", _unexpected_side_effect
     )
 
     downloader = CDSDownloader("example-dataset")
@@ -67,7 +67,7 @@ def test_cds_constructor_does_not_create_client(monkeypatch):
 
 def test_ecmwf_constructor_does_not_create_client(monkeypatch):
     monkeypatch.setattr(
-        "door.data_sources.ecmwf_opendata.ecmwf_opendata_downloader.Client",
+        "door.legacy_sources.ecmwf_opendata.ecmwf_opendata_downloader.Client",
         _unexpected_side_effect,
     )
 
@@ -96,7 +96,7 @@ def test_cdse_s3_constructor_does_not_authenticate(monkeypatch):
 
 def test_hsaf_constructor_does_not_resolve_credentials(monkeypatch):
     monkeypatch.setattr(
-        "door.data_sources.hsaf.hsaf_downloader.get_credentials", _unexpected_side_effect
+        "door.legacy_sources.hsaf.hsaf_downloader.get_credentials", _unexpected_side_effect
     )
     product = next(iter(HSAFDownloader.available_products))
 

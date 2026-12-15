@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from door.base_downloaders import LegacyDownloader
-from door.data_sources import available_sources, registry
+from door.legacy_sources import available_sources, registry
 
 EXPECTED_SOURCES = (
     "CDSE",
@@ -47,7 +47,7 @@ def test_import_door_does_not_import_provider_modules():
         (
             "import sys; import door; "
             "print(any(name.endswith('_downloader') "
-            "for name in sys.modules if name.startswith('door.data_sources.')))"
+            "for name in sys.modules if name.startswith('door.legacy_sources.')))"
         ),
     ]
 
@@ -87,8 +87,8 @@ def test_factory_loads_known_source_case_insensitively():
     assert LegacyDownloader.subclasses["CHIRPS"] is downloader_class
 
 
-def test_data_sources_module_preserves_lazy_class_export():
-    from door.data_sources import NOAADownloader
+def test_legacy_sources_module_preserves_lazy_class_export():
+    from door.legacy_sources import NOAADownloader
 
     assert NOAADownloader.source == "NOAA"
 

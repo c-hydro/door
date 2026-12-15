@@ -1,7 +1,8 @@
 """Public interfaces for DOOR data retrieval."""
 
-from .base_downloaders import DOORDownloader, Downloader, LegacyDownloader
-from .data_sources.registry import SOURCE_CLASS_NAMES, available_sources, load_export
+from .base_downloaders import LegacyDownloader
+from .core.downloader import DOORDownloader, Downloader
+from .legacy_sources.registry import SOURCE_CLASS_NAMES, available_sources, load_export
 
 __all__ = [
     "DOORDownloader",

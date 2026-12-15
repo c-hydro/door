@@ -29,7 +29,7 @@ def test_provider_dependencies_are_not_mandatory():
 
 
 def test_every_registry_extra_is_declared():
-    from door.data_sources import registry
+    from door.legacy_sources import registry
 
     declared_extras = set(_project_metadata()["optional-dependencies"])
     registry_extras = {spec.extra for spec in registry._SOURCE_SPECS.values()}

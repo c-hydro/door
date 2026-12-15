@@ -6,7 +6,6 @@ from d3tools.config.parsers import workflow_section_from_config
 from d3tools.config.workflow_section import WorkflowSection
 from d3tools.timestepping import Day, TimeRange
 
-from door.base_downloaders import DOORDownloader
 from door.core import (
     DataSource,
     DataSourceRegistry,
@@ -22,6 +21,7 @@ from door.core import (
     TemporalCapabilities,
     TimeModel,
 )
+from door.core.downloader import DOORDownloader
 
 
 class _Payload:
@@ -93,7 +93,7 @@ def test_supported_json_shape_constructs_executes_persists_and_cleans(monkeypatc
     monkeypatch.setattr(DOORDownloader, "_new_contract_registry", registry)
     destination = _Destination()
     monkeypatch.setattr(
-        "door.base_downloaders.Dataset.from_options",
+        "door.core.downloader.Dataset.from_options",
         lambda options: destination,
     )
     _SyntheticWorkflowSource.requests = []

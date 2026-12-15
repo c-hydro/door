@@ -50,6 +50,22 @@ The terms have distinct responsibilities:
 contract covers more than file transfer. It remains an intentional compatibility alias
 for `DOORDownloader`.
 
+## Facade and legacy module boundary
+
+The provider-independent facade lives in `door.core.downloader`. The package root
+continues exporting `DOORDownloader` and its `Downloader` alias, so normal callers do
+not depend on the internal module location.
+
+`door.base_downloaders` contains only the legacy downloader hierarchy and its shared
+protocol-oriented helpers. Migrated facade code must not be added back to that module.
+The facade retains only the explicit compatibility dependency needed to route an
+unmigrated configuration through `LegacyDownloader.from_options()`.
+
+Unmigrated provider modules live under `door.legacy_sources`. Migrated implementations
+live under `door.sources`. The former `door.data_sources` package name is not retained as
+an alias during the pre-release transition; internal imports, lazy registry paths, and
+tests use the explicit legacy name.
+
 The compatibility flow should be:
 
 ```text
