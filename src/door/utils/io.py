@@ -6,7 +6,14 @@ import shutil
 from pathlib import Path
 
 from d3tools.parse.parse_utils import format_dict
+from d3tools.spatial import BoundingBox, crop_to_bb
 
+from door.core.errors import (
+    AssetNotPublished,
+    DataValidationError,
+    DecodeError,
+    TransportError,
+)
 from door.utils import (
     HTTPTransport,
     decompress_gzip,
@@ -18,6 +25,73 @@ from door.utils import (
 
 logger = logging.getLogger(__name__)
 
+
+def open_raster(
+    source: str | Path,
+    *,
+    bounds: BoundingBox | None = None,
+    source_name: str | None = None,
+):
+    """Open, optionally crop, and load a local raster or remote COG.
+
+    Args:
+        source: Local path or GDAL-compatible remote raster URL.
+        bounds: Optional spatial extent to load.
+        source_name: Optional provider name included in error messages.
+
+    Returns:
+        A fully loaded raster detached from the closed source handle.
+
+    Raises:
+        AssetNotPublished: If the provider reports that the asset does not exist.
+        DecodeError: If GDAL or rioxarray cannot decode the asset.
+        DataValidationError: If the raster does not overlap `bounds`.
+        TransportError: If the raster cannot be read for another operational reason.
+    """
+    import rioxarray
+    from rasterio.errors import RasterioIOError
+    from rioxarray.exceptions import NoDataInBounds, RioXarrayError
+
+    source_label = f"{source_name} " if source_name is not None else ""
+    opened = None
+    selected = None
+    try:
+        opened = rioxarray.open_rasterio(source, masked=True)
+        selected = opened if bounds is None else crop_to_bb(opened, bounds)
+        return selected.load()
+    except RasterioIOError as error:
+        message = str(error).casefold()
+        if any(
+            marker in message
+            for marker in ("550", "not found", "no such file", "does not exist")
+        ):
+            raise AssetNotPublished(source) from error
+        if any(
+            marker in message
+            for marker in ("not recognized as a supported file format", "unsupported")
+        ):
+            raise DecodeError(
+                f"{source_label}asset cannot be decoded: {source}"
+            ) from error
+        raise TransportError(
+            f"could not read {source_label}asset: {source}"
+        ) from error
+    except NoDataInBounds as error:
+        raise DataValidationError(
+            f"{source_label}asset does not overlap requested bounds: {source}"
+        ) from error
+    except RioXarrayError as error:
+        raise DecodeError(
+            f"{source_label}asset cannot be decoded: {source}"
+        ) from error
+    finally:
+        if selected is not None and selected is not opened:
+            selected.close()
+        if opened is not None:
+            opened.close()
+
+
+# LEGACY ARCHIVE HANDLING
 
 def move_to_root_folder(folder):
     """Move nested regular files to an archive extraction root."""

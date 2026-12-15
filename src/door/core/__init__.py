@@ -13,6 +13,7 @@ from .capabilities import (
 )
 from .completeness import destination_cases
 from .errors import (
+    AssetNotPublished,
     AuthenticationError,
     AuthorizationError,
     ConfigurationError,
@@ -61,6 +62,7 @@ from .result import (
 from .source import DataSource, SourceAdapter
 
 __all__ = [
+    "AssetNotPublished",
     "AuthenticationError",
     "AbsenceEvent",
     "AbsenceReason",

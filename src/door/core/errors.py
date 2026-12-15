@@ -45,6 +45,10 @@ class DataContentError(ProviderError):
     """Base class for provider content that cannot become a valid data item."""
 
 
+class AssetNotPublished(ProviderError):
+    """Signal that one planned provider asset does not exist."""
+
+
 class DecodeError(DataContentError):
     """Raised when retrieved provider content cannot be decoded."""
 
