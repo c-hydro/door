@@ -1,0 +1,72 @@
+name: Source health
+
+on:
+  schedule:
+    - cron: "17 6 * * 1,4"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: source-health-chirps
+  cancel-in-progress: false
+
+jobs:
+  chirps:
+    name: CHIRPS live health
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install CHIRPS and test dependencies
+        run: python -m pip install ".[test,raster]"
+      - name: Check provider reachability and raster contract
+        id: health
+        continue-on-error: true
+        env:
+          DOOR_LIVE_SOURCE_TESTS: "1"
+        run: python -m pytest tests/live/test_chirps_health.py -q
+      - name: Create or update the CHIRPS health issue
+        if: steps.health.outcome == 'failure'
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const title = "CHIRPS source health check failed";
+            const {data: issues} = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: "open",
+              per_page: 100,
+            });
+            const existing = issues.find(issue => issue.title === title);
+            const body = [
+              `The scheduled CHIRPS live check failed on ${new Date().toISOString()}.`,
+              "",
+              `Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              "",
+              "This can indicate provider downtime or a provider format/path change. Investigate before changing source status.",
+            ].join("\n");
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                body,
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+              });
+            }
+      - name: Fail the workflow when CHIRPS is unhealthy
+        if: steps.health.outcome == 'failure'
+        run: exit 1
