@@ -7,17 +7,13 @@ Python and adds persistence through the configured d3tools dataset.
 
 ```json
 {
-  "source": "MY-SOURCE",
-  "product": "analysis",
-  "variables": ["precipitation"],
-  "bounds": [-10, 35, 30, 55],
+  "source": "CHIRPS",
+  "bounds": [8, 38.5, 10, 41.5],
   "temporal_frequency": "daily",
-  "aggregations": {"precipitation": "sum"},
-  "qualifiers": {"version": "v1"},
-  "options": {"timeout": 30},
+  "options": {"get_prelim": true},
   "destination": {
-    "path": "/data/precipitation",
-    "filename": "precipitation_{datetime}.tif"
+    "path": "/data/chirps/%Y",
+    "filename": "chirps_%Y%m%d.tif"
   }
 }
 ```
@@ -34,10 +30,11 @@ make no writes. Provider failures stop execution as typed provider errors, while
 persistence failures include a partial report. Result items and temporary staging remain
 open only while the persistence function consumes the single-pass result.
 
-`MY-SOURCE` is illustrative: Phase 2 proves the workflow boundary with a synthetic
-source, but no real provider is documented as migrated before Phase 3 tests establish
-that status. Existing provider sections are routed by `DOORDownloader.from_options()`
-to source-specific `LegacyDownloader` instances and continue using their legacy
-subclass lifecycle.
+CHIRPS is routed through the migrated registry. When `variables` is omitted, the facade
+selects all variables declared by the product, which currently means `precipitation`.
+Existing unmigrated provider sections are routed by `DOORDownloader.from_options()` to
+source-specific `LegacyDownloader` instances and continue using their legacy subclass
+lifecycle. Translation from old CHIRPS product-based configurations is not implemented;
+use the current shape shown in `workflow_examples/option_files/chirps3_example.json`.
 See [Download data from Python](../tools/downloading.md) for the facade merge rules and
 standalone result lifecycle.

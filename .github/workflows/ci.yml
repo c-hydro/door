@@ -39,6 +39,8 @@ jobs:
           tests
       - name: Run tests
         run: python -m pytest tests -q
+      - name: Validate documentation
+        run: python tools/check_docs.py
 
   package:
     runs-on: ubuntu-latest
