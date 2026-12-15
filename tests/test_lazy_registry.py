@@ -15,7 +15,6 @@ from door.legacy_sources import available_sources, registry
 EXPECTED_SOURCES = (
     "CDSE",
     "CDSE-S3",
-    "CHIRPS",
     "CHRS",
     "DROPS2",
     "E-OBS",
@@ -80,11 +79,18 @@ def test_package_exports_are_explicit_and_keep_downloader_alias():
     ]
 
 
-def test_factory_loads_known_source_case_insensitively():
-    downloader_class = LegacyDownloader.get_subclass("chirps")
+def test_factory_loads_known_legacy_source_case_insensitively():
+    downloader_class = LegacyDownloader.get_subclass("noaa")
 
-    assert downloader_class.__name__ == "CHIRPSDownloader"
-    assert LegacyDownloader.subclasses["CHIRPS"] is downloader_class
+    assert downloader_class.__name__ == "NOAADownloader"
+    assert LegacyDownloader.subclasses["NOAA"] is downloader_class
+
+
+def test_package_source_discovery_includes_migrated_and_legacy_sources():
+    import door
+
+    assert door.available_sources()[0] == "CHIRPS"
+    assert set(door.available_sources()) == {"CHIRPS", *EXPECTED_SOURCES}
 
 
 def test_legacy_sources_module_preserves_lazy_class_export():
