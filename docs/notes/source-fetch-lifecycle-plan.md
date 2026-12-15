@@ -43,8 +43,11 @@ source-specific `_resolve_request()` hook, validates the result again, and const
 `DownloadResult`. Source implementations provide one lazy item hook:
 
 ```python
-def _fetch_items(self, request, context):
-    yield ...
+def _fetch_data(self, request, context):
+    yield payload, {
+        "valid_time": timestep,
+        "publication_state": publication_state,
+    }
 ```
 
 The source owns timestep generation, provider grouping, transport lifetime, absence
@@ -130,7 +133,9 @@ before yielding.
 ### 1. Simplify the source extension point
 
 - Keep `DownloadResult` construction inside `DataSource.fetch()`.
-- Make `_fetch_items(request, context)` the single required source hook.
+- Make `_fetch_data(request, context)` the single required source hook.
+- Construct identity and item objects centrally from the request and each yielded
+  payload-and-attributes pair.
 - Keep `_resolve_request(request)` as an optional, side-effect-free hook for conditional
   defaults and validation that capabilities cannot express declaratively.
 - Revalidate the source-resolved request before constructing the result.
@@ -139,7 +144,7 @@ Acceptance criteria:
 
 - no source constructs `DownloadResult` or writes its internal callback;
 - provider operations remain lazy until result iteration;
-- a source may keep a transport open across its complete item generator;
+- a source may keep a transport open across its complete data generator;
 - existing result events, summaries, and cleanup semantics remain tested.
 
 ### 2. Delegate timestep generation to the resolved request and d3tools
@@ -178,7 +183,7 @@ Acceptance criteria:
 - Remove `pentadal` from `TemporalCapabilities` and request tests.
 - Remove the private CHIRPS pentad timestep and direct pentadal planning branch.
 - Retain pentad URL construction only as an internal detail of dekadal retrieval.
-- Rework CHIRPS onto `_fetch_items()` with one request-scoped FTP transport.
+- Rework CHIRPS onto `_fetch_data()` with one request-scoped FTP transport.
 - Preserve daily `sat`/`rnl`, monthly output, preliminary fallback, bounded COG reads,
   atomic dekadal pairs, absence events, and legacy v3 configuration translation.
 

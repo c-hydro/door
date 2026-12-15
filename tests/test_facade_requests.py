@@ -41,7 +41,7 @@ class _SyntheticSource(DataSource):
         ),
     )
 
-    def _fetch_items(self, request, context):
+    def _fetch_data(self, request, context):
         return ()
 
 

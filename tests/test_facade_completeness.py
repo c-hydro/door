@@ -34,7 +34,7 @@ class _AvailableSource(DataSource):
         ),
     )
 
-    def _fetch_items(self, request, context):
+    def _fetch_data(self, request, context):
         return ()
 
     def get_last_published_ts(self):

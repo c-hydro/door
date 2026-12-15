@@ -1,15 +1,22 @@
 """Data-source boundary for the core download contract."""
 
 from abc import ABC, abstractmethod
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any, ClassVar
 
 from d3tools.data import Dataset
 from d3tools.timestepping import TimeRange, TimeStep
 
-from .capabilities import SourceCapabilities
-from .errors import ConfigurationError
-from .items import DataItem
+from .capabilities import SourceCapabilities, TimeModel
+from .errors import ConfigurationError, DataValidationError
+from .items import (
+    DataIdentity,
+    DataItem,
+    ForecastDataItem,
+    ForecastIdentity,
+    MonitoringDataItem,
+    MonitoringIdentity,
+)
 from .persistence import DatasetItemMapper, save_to_d3dataset
 from .request import DownloadRequest
 from .result import DownloadContext, DownloadResult
@@ -19,9 +26,10 @@ class DataSource(ABC):
     """Base class for side-effect-free provider source construction.
 
     Subclasses publish static `capabilities` at class level and implement
-    `_fetch_items()` as a lazy item iterable. The base class validates and resolves
-    requests and constructs `DownloadResult`. Authentication, provider connections,
-    filesystem discovery, and downloads belong inside `_fetch_items()` rather than
+    `_fetch_data()` as a lazy payload-and-attributes iterable. The base class validates
+    and resolves requests and constructs identities, items, and `DownloadResult`.
+    Authentication, provider connections, filesystem discovery, and downloads belong
+    inside `_fetch_data()` rather than
     module import, source construction, or `fetch()`.
 
     Attributes:
@@ -72,7 +80,7 @@ class DataSource(ABC):
         request = self._resolve_request(request)
         capabilities.validate_request(request)
 
-        return DownloadResult(lambda context: self._fetch_items(request, context))
+        return DownloadResult(lambda context: self._build_items(request, context))
 
     def get_data(
         self,
@@ -126,12 +134,12 @@ class DataSource(ABC):
         )
 
     @abstractmethod
-    def _fetch_items(
+    def _fetch_data(
         self,
         request: DownloadRequest,
         context: DownloadContext,
-    ) -> Iterable[DataItem[Any]]:
-        """Yield provider items lazily for a fully resolved, validated request.
+    ) -> Iterable[tuple[Any, Mapping[str, Any]]]:
+        """Yield provider payloads and item-specific attributes lazily.
 
         Provider connections and temporary resources opened by this generator must
         be released when it closes. `DownloadResult` closes the iterator on normal
@@ -142,12 +150,93 @@ class DataSource(ABC):
             context: Result-owned event and temporary-workspace interface.
 
         Returns:
-            A lazy iterable of data items owned by the result.
+            Pairs containing a payload and a string-keyed mapping. Identity field
+            names override values derived from the request; other keys become item
+            metadata. Monitoring outputs must provide `valid_time` and must provide
+            `publication_state` when the selected product supports more than one.
 
         Raises:
             ProviderError: If provider access or content processing fails.
         """
         raise NotImplementedError
+
+    def _build_items(
+        self,
+        request: DownloadRequest,
+        context: DownloadContext,
+    ) -> Iterable[DataItem[Any]]:
+        """Convert source payload outputs into validated data items."""
+        capabilities = self.source_capabilities()
+        if len(capabilities.time_models) != 1:
+            raise ConfigurationError(
+                f"{type(self).__name__} must declare exactly one time model"
+            )
+        product = capabilities.validate_request(request)
+        time_model = capabilities.time_models[0]
+        if time_model is TimeModel.MONITORING:
+            identity_type = MonitoringIdentity
+            item_type = MonitoringDataItem
+            required_fields = {"valid_time"}
+        else:
+            identity_type = ForecastIdentity
+            item_type = ForecastDataItem
+            required_fields = {"valid_time", "issue_time", "lead_time", "ensemble"}
+
+        common_identity: dict[str, Any] = {
+            "source": capabilities.source,
+            "product": request.product,
+            "variables": request.variables,
+            "temporal_frequency": request.temporal_frequency,
+            "aggregations": request.aggregations,
+            "bounds": request.bounds,
+            "qualifiers": request.qualifiers,
+        }
+        if len(product.publication_states) == 1:
+            common_identity["publication_state"] = product.publication_states[0]
+        else:
+            required_fields.add("publication_state")
+
+        identity_fields = set(DataIdentity.__dataclass_fields__)
+        identity_fields.update(identity_type.__dataclass_fields__)
+
+        for output in self._fetch_data(request, context):
+            try:
+                payload, attributes = output
+            except (TypeError, ValueError) as error:
+                raise DataValidationError(
+                    "source outputs must be (payload, attributes) pairs"
+                ) from error
+            if not isinstance(attributes, Mapping) or any(
+                not isinstance(key, str) for key in attributes
+            ):
+                raise DataValidationError(
+                    "source output attributes must be a string-keyed mapping"
+                )
+
+            identity_values = dict(common_identity)
+            identity_values.update(
+                {
+                    key: value
+                    for key, value in attributes.items()
+                    if key in identity_fields
+                }
+            )
+            missing = required_fields.difference(identity_values)
+            if missing:
+                names = ", ".join(sorted(missing))
+                raise DataValidationError(
+                    f"source output is missing required identity fields: {names}"
+                )
+            metadata = {
+                key: value
+                for key, value in attributes.items()
+                if key not in identity_fields
+            }
+            yield item_type(
+                identity_type(**identity_values),
+                payload,
+                metadata=metadata,
+            )
 
     def _resolve_request(self, request: DownloadRequest) -> DownloadRequest:
         """Apply source-specific request defaults and conditional validation.

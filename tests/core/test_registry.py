@@ -34,7 +34,7 @@ def _capabilities(source="SYNTHETIC", aliases=("synthetic-alias",)):
 class _SyntheticSource(DataSource):
     capabilities = _capabilities()
 
-    def _fetch_items(self, request, context):
+    def _fetch_data(self, request, context):
         return ()
 
 

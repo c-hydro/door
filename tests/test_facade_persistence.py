@@ -12,8 +12,6 @@ from door.core import (
     DataSource,
     DataSourceRegistry,
     DownloadResult,
-    MonitoringDataItem,
-    MonitoringIdentity,
     PersistenceError,
     ProductCapabilities,
     ProviderError,
@@ -50,10 +48,10 @@ class _Source(DataSource):
             ),
         ),
     )
-    item_factory = staticmethod(lambda context: ())
+    output_factory = staticmethod(lambda context: ())
 
-    def _fetch_items(self, request, context):
-        return self.item_factory(context)
+    def _fetch_data(self, request, context):
+        return self.output_factory(context)
 
 
 def _facade(source_type=_Source, destination=None, mapper=None):
@@ -106,7 +104,7 @@ def test_absence_only_result_makes_no_writes():
         yield
 
     class AbsentSource(_Source):
-        item_factory = staticmethod(absent_items)
+        output_factory = staticmethod(absent_items)
 
     facade = _facade(AbsentSource, destination)
 
@@ -116,7 +114,7 @@ def test_absence_only_result_makes_no_writes():
 
 def test_provider_failure_propagates_unchanged():
     class FailingSource(_Source):
-        def _fetch_items(self, request, context):
+        def _fetch_data(self, request, context):
             raise ProviderError("provider unavailable")
             yield
 
@@ -128,18 +126,15 @@ def test_provider_failure_propagates_unchanged():
 
 def test_persistence_failure_retains_partial_report():
     payload = _Payload()
-    item = MonitoringDataItem(
-        MonitoringIdentity(
-            source="SYNTHETIC",
-            product=None,
-            variables=("rain",),
-            valid_time=Day.from_date(dt.datetime(2024, 1, 1)),
-        ),
-        payload,
-    )
-
     class ItemSource(_Source):
-        item_factory = staticmethod(lambda context: (item,))
+        output_factory = staticmethod(
+            lambda context: (
+                (
+                    payload,
+                    {"valid_time": Day.from_date(dt.datetime(2024, 1, 1))},
+                ),
+            )
+        )
 
     destination = _Destination(write_error=OSError("disk full"))
     facade = _facade(

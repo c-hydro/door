@@ -44,7 +44,7 @@ class _RecordingSource(DataSource):
         self.requests.append(request)
         return request
 
-    def _fetch_items(self, request, context):
+    def _fetch_data(self, request, context):
         return ()
 
 
@@ -107,7 +107,7 @@ def test_fetch_does_not_require_or_create_a_destination(monkeypatch):
 
 def test_provider_failure_propagates_without_result_ownership_transfer():
     class FailingSource(_RecordingSource):
-        def _fetch_items(self, request, context):
+        def _fetch_data(self, request, context):
             raise ProviderError("provider unavailable")
             yield
 

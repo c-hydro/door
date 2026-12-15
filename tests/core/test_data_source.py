@@ -16,8 +16,6 @@ from door.core import (
     DownloadRequest,
     EnsembleIdentity,
     ForecastDataItem,
-    ForecastIdentity,
-    MonitoringDataItem,
     MonitoringIdentity,
     ProductCapabilities,
     PublicationState,
@@ -76,7 +74,7 @@ class _SyntheticMonitoringSource(DataSource):
         self.error = error
         self.operations = []
 
-    def _fetch_items(self, request, context):
+    def _fetch_data(self, request, context):
         self.operations.append("provider-operation")
         if self.error is not None:
             raise self.error
@@ -92,20 +90,11 @@ class _SyntheticMonitoringSource(DataSource):
 
         payload_path = context.workspace / "monitoring.bin"
         payload_path.write_bytes(b"monitoring")
-        yield MonitoringDataItem(
-            MonitoringIdentity(
-                source=self.capabilities.source,
-                product="analysis",
-                variables=request.variables,
-                valid_time=request.time.days[0],
-                publication_state=PublicationState.FINAL,
-                temporal_frequency=request.temporal_frequency,
-                aggregations=request.aggregations,
-                qualifiers=request.qualifiers,
-            ),
-            payload_path,
-            metadata={"provider": "synthetic"},
-        )
+        yield payload_path, {
+            "valid_time": request.time.days[0],
+            "publication_state": PublicationState.FINAL,
+            "provider": "synthetic",
+        }
 
 
 class _Destination:
@@ -123,27 +112,19 @@ class _SyntheticForecastSource(DataSource):
 
     capabilities = _FORECAST_CAPABILITIES
 
-    def _fetch_items(self, request, context):
+    def _fetch_data(self, request, context):
         del context
         issue_time = request.time.start
         valid_time = TimeRange(
             issue_time + dt.timedelta(hours=6),
             issue_time + dt.timedelta(hours=12),
         )
-        yield ForecastDataItem(
-            ForecastIdentity(
-                source=self.capabilities.source,
-                product="run",
-                variables=request.variables,
-                valid_time=valid_time,
-                issue_time=issue_time,
-                lead_time=dt.timedelta(hours=6),
-                ensemble=EnsembleIdentity(),
-                temporal_frequency=request.temporal_frequency,
-                aggregations=request.aggregations,
-            ),
-            b"forecast-run",
-        )
+        yield b"forecast-run", {
+            "valid_time": valid_time,
+            "issue_time": issue_time,
+            "lead_time": dt.timedelta(hours=6),
+            "ensemble": EnsembleIdentity(),
+        }
 
 
 def _monitoring_request(**overrides) -> DownloadRequest:
@@ -183,7 +164,7 @@ class TestDataSourceBoundary:
 
     def test_missing_static_capabilities_are_rejected(self):
         class MissingCapabilities(DataSource):
-            def _fetch_items(self, request, context):
+            def _fetch_data(self, request, context):
                 return ()
 
         with pytest.raises(ConfigurationError, match="class level"):
@@ -244,6 +225,62 @@ class TestDataSourceBoundary:
 
         assert result.summary.failed
         assert not result.summary.completed
+
+    @pytest.mark.parametrize(
+        ("attributes", "missing_field"),
+        [
+            ({"publication_state": PublicationState.FINAL}, "valid_time"),
+            ({"valid_time": Day.from_date(dt.datetime(2024, 1, 1))}, "publication_state"),
+        ],
+    )
+    def test_monitoring_output_requires_identity_not_fixed_by_request_or_capabilities(
+        self,
+        attributes,
+        missing_field,
+    ):
+        class IncompleteSource(_SyntheticMonitoringSource):
+            def _fetch_data(self, request, context):
+                yield b"payload", attributes
+
+        result = IncompleteSource().fetch(_monitoring_request())
+
+        with pytest.raises(DataValidationError, match=missing_field):
+            with result:
+                list(result)
+
+    def test_output_identity_values_override_request_and_other_values_become_metadata(
+        self,
+    ):
+        override_bounds = BoundingBox(0, 1, 2, 3)
+
+        class OverrideSource(_SyntheticMonitoringSource):
+            def _fetch_data(self, request, context):
+                yield b"payload", {
+                    "valid_time": Day.from_date(dt.datetime(2024, 1, 2)),
+                    "publication_state": PublicationState.PRELIMINARY,
+                    "bounds": override_bounds,
+                    "provider_url": "https://provider.example/data",
+                }
+
+        result = OverrideSource().fetch(_monitoring_request())
+
+        with result:
+            item = next(iter(result))
+
+        assert item.identity.bounds.bbox == override_bounds.bbox
+        assert item.identity.publication_state is PublicationState.PRELIMINARY
+        assert item.metadata == {"provider_url": "https://provider.example/data"}
+
+    def test_output_attributes_must_be_a_string_keyed_mapping(self):
+        class InvalidOutputSource(_SyntheticMonitoringSource):
+            def _fetch_data(self, request, context):
+                yield b"payload", {1: "not a valid key"}
+
+        result = InvalidOutputSource().fetch(_monitoring_request())
+
+        with pytest.raises(DataValidationError, match="string-keyed mapping"):
+            with result:
+                list(result)
 
     def test_source_specific_resolution_is_revalidated(self):
         class InvalidResolver(_SyntheticMonitoringSource):
@@ -321,6 +358,7 @@ class TestSyntheticForecastContract:
             assert item.identity.valid_time.end == dt.datetime(2024, 1, 1, 12)
             assert item.identity.lead_time == dt.timedelta(hours=6)
             assert item.identity.ensemble.members == ("deterministic",)
+            assert item.identity.publication_state is PublicationState.FINAL
             assert item.payload == b"forecast-run"
 
     def test_monitoring_identity_cannot_replace_forecast_identity(self):

@@ -139,7 +139,8 @@ The key points are:
 1. `DownloadRequest` normalises temporal frequency through d3tools and exposes aligned
    output periods as `request.timesteps`.
 2. Source authors should not construct `DownloadResult` around a callback.
-3. The core constructs the result; each source owns its item and timestep iteration.
+3. The core constructs identities, items, and the result; each source owns payload and
+   timestep iteration.
 4. Output timestep cardinality and provider retrieval cardinality are different.
 5. Temporary storage has item, retrieval-group, and request lifetimes.
 6. The shortest sufficient lifetime is the default.
@@ -161,7 +162,7 @@ Examples:
 precedes the agreed source-authoring refactor. In particular:
 
 - the provisional source contract still needs reconciliation with the final
-  `_fetch_items(request, context)` hook;
+  `_fetch_data(request, context)` hook;
 - `_iter_timesteps()` duplicates behavior already available in d3tools;
 - common `MonitoringIdentity` and `MonitoringDataItem` construction lives in CHIRPS;
 - the request-wide `DownloadContext` does not yet expose scoped temporary workspaces;
@@ -211,7 +212,7 @@ concrete source that requires each abstraction.
 ### Step 3: Simplify the `DataSource` extension point
 
 The settled source-author experience is that the core hides `DownloadResult`
-construction while every source owns its complete lazy item stream:
+construction while every source owns its complete lazy payload stream:
 
 ```python
 class DataSource:
@@ -220,20 +221,19 @@ class DataSource:
         request = capabilities.resolve_request(request)
         request = self._resolve_request(request)
         capabilities.validate_request(request)
-        return DownloadResult(lambda context: self._fetch_items(request, context))
+        return DownloadResult(lambda context: self._build_items(request, context))
 
     def _resolve_request(self, request):
         return request
 
-    def _fetch_items(self, request, context):
-        yield ...
+    def _fetch_data(self, request, context):
+        yield payload, attributes
 ```
 
-The lambda remains an internal core implementation detail. Sources own timestep
-generation, provider grouping, transport lifetime, absence events, and item
-construction. They should reuse public d3tools timestep generation and shared DOOR
-utilities, but monitoring, forecast, and batch providers are not forced through
-different base-class hierarchies.
+The lambda, identity, and item construction remain internal core details. Sources own
+timestep generation, provider grouping, transport lifetime, and absence events. They
+yield a payload plus item-specific identity overrides and metadata, and reuse public
+d3tools timestep generation and shared DOOR utilities.
 
 ### Step 4: Add explicit scoped staging
 
@@ -277,9 +277,10 @@ transport open across its generator; JRA should open each monthly provider unit 
 
 Once the common hooks are stable:
 
-1. implement `_fetch_items(request, context)` by iterating `request.timesteps`;
+1. implement `_fetch_data(request, context)` by iterating `request.timesteps`;
 2. remove CHIRPS-owned `DownloadResult` construction;
-3. construct monitoring items explicitly in the source generator;
+3. yield payloads with `valid_time` and `publication_state` attributes and let the core
+   construct monitoring identities and items;
 4. retain source-specific request validation for the daily qualifier condition;
 5. retain final/preliminary asset planning and atomic dekadal pairs;
 6. keep final COG reading as bounded remote access;
@@ -293,7 +294,7 @@ The resulting CHIRPS class should read approximately as:
 class CHIRPSDataSource(DataSource):
     capabilities = ...
 
-    def _fetch_items(self, request, context):
+    def _fetch_data(self, request, context):
         with FTPTransport(_FTP_HOST) as ftp:
             for timestep in request.timesteps:
                 retrieved = self._retrieve_assets(
@@ -302,7 +303,10 @@ class CHIRPSDataSource(DataSource):
                     context,
                     ftp,
                 )
-                ...
+                yield data, {
+                    "valid_time": timestep,
+                    "publication_state": publication_state,
+                }
 ```
 
 The exact private retrieval methods remain source-local implementation choices.
@@ -336,8 +340,8 @@ fully supports facade completeness operations.
 
 Suggested commits:
 
-1. **Simplify source lifecycle** — core result construction, source-owned item
-   iteration, and synthetic source tests.
+1. **Simplify source lifecycle** — core identity/item/result construction,
+   source-owned payload iteration, and synthetic source tests.
 2. **Add scoped provider staging** — item/group/request resource lifetimes and cleanup
    tests.
 3. **Migrate CHIRPS v3** — source capabilities, COG/TIFF retrieval, absence events,
