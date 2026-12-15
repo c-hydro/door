@@ -57,9 +57,11 @@ as `mapper=` during facade construction. Persistence failures expose their parti
 `PersistenceReport`; provider failures remain provider failures.
 
 `get_last_ts()` performs live source availability discovery before comparing it with
-destination completeness. Operational options retained by the facade are passed to the
-source discovery method. For CHIRPS, omitted or true `get_prelim` discovers the latest
-preliminary daily timestep; false restricts discovery to finalized data.
+destination completeness. The facade builds a placeholder request containing all
+retained defaults, including bounds, and resolves it through the same validation path as
+`fetch()`. The source receives that resolved request. CHIRPS returns the latest `Day`,
+`Dekad`, or `Month` for its configured stream. True `get_prelim` selects preliminary
+availability where that stream exists; false restricts discovery to finalized data.
 
 ## Defaults and call overrides
 

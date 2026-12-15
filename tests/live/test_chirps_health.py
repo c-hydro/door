@@ -2,7 +2,6 @@
 
 import datetime as dt
 import os
-import re
 
 import numpy as np
 import pytest
@@ -11,7 +10,6 @@ from d3tools.timestepping import Day, Dekad, Month, TimeRange
 
 from door.core import DownloadRequest, PublicationState
 from door.sources.chirps import CHIRPSDataSource
-from door.utils import FTPTransport
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("DOOR_LIVE_SOURCE_TESTS") != "1",
@@ -19,10 +17,6 @@ pytestmark = pytest.mark.skipif(
 )
 
 _BOUNDS = BoundingBox(36.8, -1.4, 37.0, -1.2)
-_PENTAD_DIRECTORY = "/products/CHIRPS/v3.0/prelim/pentads/global/tifs"
-_MONTH_DIRECTORY = "/products/CHIRPS/v3.0/prelim/monthly/global/tifs"
-_PENTAD_PATTERN = re.compile(r"chirps-v3\.0\.(\d{4})\.(\d{2})\.(\d)\.tif$")
-_MONTH_PATTERN = re.compile(r"chirps-v3\.0\.(\d{4})\.(\d{2})\.tif$")
 
 
 def _request(timestep, frequency, *, qualifiers=None, get_prelim):
@@ -53,6 +47,19 @@ def _assert_fetch(request, expected_state):
         provider_urls = item.metadata["provider_url"]
     assert result.events == ()
     return provider_urls
+
+
+def _last_published(frequency, *, qualifiers=None, get_prelim):
+    source = CHIRPSDataSource()
+    reference = source.resolve_request(
+        _request(
+            Day.from_date(dt.datetime(2026, 1, 1)),
+            frequency,
+            qualifiers=qualifiers,
+            get_prelim=get_prelim,
+        )
+    )
+    return source.get_last_published_ts(reference)
 
 
 @pytest.mark.parametrize(
@@ -88,8 +95,7 @@ def test_final_datasets_are_reachable_and_decodable(
 
 
 def test_latest_daily_preliminary_is_discoverable_and_decodable():
-    source = CHIRPSDataSource()
-    latest = source.get_last_published_ts(options={"get_prelim": True})
+    latest = _last_published("daily", get_prelim=True)
 
     urls = _assert_fetch(
         _request(latest, "daily", get_prelim=True),
@@ -99,32 +105,27 @@ def test_latest_daily_preliminary_is_discoverable_and_decodable():
     assert urls[0].endswith(f"chirps-v3.0.prelim.{latest.start:%Y.%m.%d}.tif")
 
 
-def test_final_only_availability_discovery_returns_a_decodable_final_day():
-    source = CHIRPSDataSource()
-    latest = source.get_last_published_ts(options={"get_prelim": False})
+@pytest.mark.parametrize(
+    ("frequency", "expected_type"),
+    [("daily", Day), ("dekads", Dekad), ("monthly", Month)],
+)
+def test_final_only_availability_discovery_returns_a_decodable_timestep(
+    frequency, expected_type
+):
+    latest = _last_published(frequency, get_prelim=False)
+    assert isinstance(latest, expected_type)
 
     urls = _assert_fetch(
-        _request(latest, "daily", get_prelim=False),
+        _request(latest, frequency, get_prelim=False),
         PublicationState.FINAL,
     )
 
-    assert urls[0].endswith(f"chirps-v3.0.sat.{latest.start:%Y.%m.%d}.cog")
+    assert all(url.endswith(".cog") for url in urls)
 
 
 def test_latest_complete_preliminary_pentad_pair_is_decodable():
-    with FTPTransport("ftp.chc.ucsb.edu") as ftp:
-        available = set()
-        for name in ftp.list_names(_PENTAD_DIRECTORY):
-            match = _PENTAD_PATTERN.search(name)
-            if match is not None:
-                available.add(tuple(int(value) for value in match.groups()))
-
-    complete_dekads = []
-    for year, month, pentad in available:
-        if pentad % 2 == 1 and (year, month, pentad + 1) in available:
-            day = 1 + ((pentad - 1) // 2) * 10
-            complete_dekads.append(Dekad.from_date(dt.datetime(year, month, day)))
-    latest = max(complete_dekads)
+    latest = _last_published("dekads", get_prelim=True)
+    assert isinstance(latest, Dekad)
 
     urls = _assert_fetch(
         _request(latest, "dekads", get_prelim=True),
@@ -136,14 +137,8 @@ def test_latest_complete_preliminary_pentad_pair_is_decodable():
 
 
 def test_latest_preliminary_month_is_decodable():
-    with FTPTransport("ftp.chc.ucsb.edu") as ftp:
-        available = []
-        for name in ftp.list_names(_MONTH_DIRECTORY):
-            match = _MONTH_PATTERN.search(name)
-            if match is not None:
-                year, month = (int(value) for value in match.groups())
-                available.append(Month.from_date(dt.datetime(year, month, 1)))
-    latest = max(available)
+    latest = _last_published("monthly", get_prelim=True)
+    assert isinstance(latest, Month)
 
     urls = _assert_fetch(
         _request(latest, "monthly", get_prelim=True),

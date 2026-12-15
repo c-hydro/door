@@ -16,7 +16,13 @@ from door.core import (
     PublicationState,
     RequestValidationError,
 )
-from door.sources.chirps import CHIRPSDataSource, _last_daily_day, _plan_assets
+from door.sources.chirps import (
+    CHIRPSDataSource,
+    _last_daily_day,
+    _last_dekad,
+    _last_month,
+    _plan_assets,
+)
 
 
 def _request(*, frequency, start, end=None, qualifiers=None, options=None):
@@ -236,11 +242,23 @@ def test_last_daily_day_uses_newest_valid_preliminary_file_in_newest_year():
 
 
 @pytest.mark.parametrize(
-    ("options", "preliminary"),
-    [(None, True), ({}, True), ({"get_prelim": True}, True), ({"get_prelim": False}, False)],
+    ("frequency", "qualifiers", "options", "expected", "expected_call"),
+    [
+        (None, None, None, Month(2026, 12), ("month", True)),
+        ("monthly", None, {"get_prelim": False}, Month(2026, 11), ("month", False)),
+        ("dekads", None, {}, Dekad(2026, 35), ("dekad", True)),
+        ("daily", None, {}, Day(2026, 344), ("day", True, "sat")),
+        (
+            "daily",
+            {"daily_disaggregation": "rnl"},
+            {"get_prelim": True},
+            Day(2026, 300),
+            ("day", False, "rnl"),
+        ),
+    ],
 )
-def test_get_last_published_ts_honors_options_and_closes_transport(
-    monkeypatch, options, preliminary
+def test_get_last_published_ts_honors_stream_selection_and_closes_transport(
+    monkeypatch, frequency, qualifiers, options, expected, expected_call
 ):
     transports = []
 
@@ -256,21 +274,39 @@ def test_get_last_published_ts_honors_options_and_closes_transport(
         def __exit__(self, *args):
             self.closed = True
 
-    expected = Day.from_date(dt.datetime(2026, 12, 10))
     monkeypatch.setattr("door.sources.chirps.FTPTransport", FakeTransport)
     calls = []
 
-    def last_daily_day(ftp, *, preliminary):
-        calls.append((ftp, preliminary))
+    def last_daily_day(ftp, *, preliminary, disaggregation="sat"):
+        calls.append(("day", preliminary, disaggregation))
+        return expected
+
+    def last_dekad(ftp, *, preliminary):
+        calls.append(("dekad", preliminary))
+        return expected
+
+    def last_month(ftp, *, preliminary):
+        calls.append(("month", preliminary))
         return expected
 
     monkeypatch.setattr("door.sources.chirps._last_daily_day", last_daily_day)
+    monkeypatch.setattr("door.sources.chirps._last_dekad", last_dekad)
+    monkeypatch.setattr("door.sources.chirps._last_month", last_month)
 
-    assert CHIRPSDataSource().get_last_published_ts(options=options) == expected
+    source = CHIRPSDataSource()
+    request = source.resolve_request(
+        _request(
+            frequency=frequency,
+            start=dt.datetime(2026, 1, 1),
+            qualifiers=qualifiers,
+            options=options,
+        )
+    )
+    assert source.get_last_published_ts(request) == expected
     assert len(transports) == 1
     assert transports[0].host == "ftp.chc.ucsb.edu"
     assert transports[0].closed
-    assert calls == [(transports[0], preliminary)]
+    assert calls == [expected_call]
 
 
 def test_last_daily_day_rejects_unrecognizable_listing():
@@ -284,11 +320,40 @@ def test_last_daily_day_rejects_unrecognizable_listing():
         _last_daily_day(FakeTransport(), preliminary=True)
 
 
-def test_get_last_published_ts_rejects_invalid_get_prelim_option():
+def test_last_dekad_requires_the_latest_complete_pentad_pair():
+    class FakeTransport:
+        def list_names(self, directory):
+            return (
+                "chirps-v3.0.2026.11.5.tif",
+                "chirps-v3.0.2026.11.6.tif",
+                "chirps-v3.0.2026.12.1.tif",
+            )
+
+    assert _last_dekad(FakeTransport(), preliminary=True) == Dekad.from_date(
+        dt.datetime(2026, 11, 21)
+    )
+
+
+def test_last_month_returns_latest_matching_publication_stream():
+    class FakeTransport:
+        def list_names(self, directory):
+            return (
+                "README.txt",
+                "chirps-v3.0.2026.10.cog",
+                "chirps-v3.0.2026.11.cog",
+            )
+
+    assert _last_month(FakeTransport(), preliminary=False) == Month.from_date(
+        dt.datetime(2026, 11, 1)
+    )
+
+
+def test_request_resolution_rejects_invalid_get_prelim_before_availability():
     with pytest.raises(RequestValidationError, match="must have type: bool"):
-        CHIRPSDataSource().get_last_published_ts(options={"get_prelim": "yes"})
-
-
-def test_get_last_published_ts_rejects_non_mapping_options():
-    with pytest.raises(RequestValidationError, match="must be a mapping"):
-        CHIRPSDataSource().get_last_published_ts(options=["get_prelim"])
+        CHIRPSDataSource().resolve_request(
+            _request(
+                frequency="monthly",
+                start=dt.datetime(2026, 1, 1),
+                options={"get_prelim": "yes"},
+            )
+        )

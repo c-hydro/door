@@ -13,7 +13,7 @@ from urllib.parse import unquote, urlsplit
 
 import xarray as xr
 from d3tools.spatial import BoundingBox
-from d3tools.timestepping import Day, Dekad, Month
+from d3tools.timestepping import Day, Dekad, Month, TimeStep
 
 from door.core import (
     AbsenceEvent,
@@ -44,10 +44,14 @@ _DAILY_PRELIMINARY_DIRECTORY = "/products/CHIRPS/v3.0/daily/prelim/sat"
 _DAILY_PRELIMINARY_PATTERN = re.compile(
     r"chirps-v3\.0\.prelim\.(\d{4})\.(\d{2})\.(\d{2})\.tif$"
 )
-_DAILY_FINAL_DIRECTORY = "/products/CHIRPS/v3.0/daily/final/sat/cogs"
-_DAILY_FINAL_PATTERN = re.compile(
-    r"chirps-v3\.0\.sat\.(\d{4})\.(\d{2})\.(\d{2})\.cog$"
-)
+_PENTAD_DIRECTORIES = {
+    False: "/products/CHIRPS/v3.0/pentads/global/cogs",
+    True: "/products/CHIRPS/v3.0/prelim/pentads/global/tifs",
+}
+_MONTH_DIRECTORIES = {
+    False: "/products/CHIRPS/v3.0/monthly/global/cogs",
+    True: "/products/CHIRPS/v3.0/prelim/monthly/global/tifs",
+}
 
 
 class CHIRPSDataSource(DataSource):
@@ -105,38 +109,41 @@ class CHIRPSDataSource(DataSource):
             )
         return replace(request, qualifiers=qualifiers)
 
-    def get_last_published_ts(
-        self,
-        *,
-        options: Mapping[str, Any] | None = None,
-    ) -> Day:
-        """Discover the newest daily timestep for the configured publication policy.
+    def get_last_published_ts(self, request: DownloadRequest) -> TimeStep:
+        """Discover the newest timestep for the configured CHIRPS output stream.
 
         Args:
-            options: Operational source options. `get_prelim` defaults to `True`; set
-                it to `False` to consider finalized data only.
+            request: Fully resolved CHIRPS request. Its frequency selects the returned
+                timestep type, qualifiers select the daily stream, and `get_prelim`
+                selects preliminary or finalized availability.
 
         Returns:
-            Latest satellite preliminary day when preliminary fallback is enabled,
-            otherwise the latest finalized satellite day.
+            Latest `Day`, `Dekad`, or `Month` matching the requested frequency and
+            publication policy.
 
         Raises:
             ProviderError: If the FTP directory cannot be reached or listed.
             DataValidationError: If the provider listing contains no recognizable
-                daily asset.
-            RequestValidationError: If `get_prelim` is not boolean.
-
+                asset for the requested stream.
         Note:
             This is a live FTP discovery operation. It does not download raster data.
+            Request validation and default materialization happen before this method.
         """
-        if options is not None and not isinstance(options, Mapping):
-            raise RequestValidationError("'options' must be a mapping or None")
-        options = {} if options is None else options
-        get_prelim = options.get("get_prelim", True)
-        if not isinstance(get_prelim, bool):
-            raise RequestValidationError("option 'get_prelim' must have type: bool")
+        frequency = request.temporal_frequency
+        get_prelim = request.options["get_prelim"]
         with FTPTransport(_FTP_HOST) as ftp:
-            return _last_daily_day(ftp, preliminary=get_prelim)
+            if frequency == "d":
+                disaggregation = request.qualifiers["daily_disaggregation"]
+                return _last_daily_day(
+                    ftp,
+                    preliminary=get_prelim and disaggregation == "sat",
+                    disaggregation=disaggregation,
+                )
+            if frequency == "t":
+                return _last_dekad(ftp, preliminary=get_prelim)
+            if frequency == "m":
+                return _last_month(ftp, preliminary=get_prelim)
+        raise AssertionError("resolved CHIRPS request has an unsupported frequency")
 
     def _fetch_data(
         self,
@@ -282,10 +289,25 @@ def _pentad_url(
     )
 
 
-def _last_daily_day(ftp: FTPTransport, *, preliminary: bool) -> Day:
+def _last_daily_day(
+    ftp: FTPTransport,
+    *,
+    preliminary: bool,
+    disaggregation: str = "sat",
+) -> Day:
     """Return the newest daily satellite timestep from FTP listings."""
-    root = _DAILY_PRELIMINARY_DIRECTORY if preliminary else _DAILY_FINAL_DIRECTORY
-    pattern = _DAILY_PRELIMINARY_PATTERN if preliminary else _DAILY_FINAL_PATTERN
+    root = (
+        _DAILY_PRELIMINARY_DIRECTORY
+        if preliminary
+        else f"/products/CHIRPS/v3.0/daily/final/{disaggregation}/cogs"
+    )
+    pattern = (
+        _DAILY_PRELIMINARY_PATTERN
+        if preliminary
+        else re.compile(
+            rf"chirps-v3\.0\.{disaggregation}\.(\d{{4}})\.(\d{{2}})\.(\d{{2}})\.cog$"
+        )
+    )
     year_directories = []
     for name in ftp.list_names(root):
         final_component = name.rstrip("/").rsplit("/", 1)[-1]
@@ -308,6 +330,45 @@ def _last_daily_day(ftp: FTPTransport, *, preliminary: bool) -> Day:
     raise DataValidationError(
         "CHIRPS daily listing contains no recognizable raster assets"
     )
+
+
+def _last_dekad(ftp: FTPTransport, *, preliminary: bool) -> Dekad:
+    """Return the newest dekad with a complete provider pentad pair."""
+    extension = "tif" if preliminary else "cog"
+    pattern = re.compile(
+        rf"chirps-v3\.0\.(\d{{4}})\.(\d{{2}})\.(\d)\.{extension}$"
+    )
+    available = set()
+    for name in ftp.list_names(_PENTAD_DIRECTORIES[preliminary]):
+        match = pattern.search(name)
+        if match is not None:
+            available.add(tuple(int(value) for value in match.groups()))
+    complete = []
+    for year, month, pentad in available:
+        if pentad % 2 == 1 and (year, month, pentad + 1) in available:
+            day = 1 + ((pentad - 1) // 2) * 10
+            complete.append(Dekad.from_date(dt.datetime(year, month, day)))
+    if complete:
+        return max(complete)
+    raise DataValidationError("CHIRPS pentad listing contains no complete dekad")
+
+
+def _last_month(ftp: FTPTransport, *, preliminary: bool) -> Month:
+    """Return the newest monthly raster timestep."""
+    extension = "tif" if preliminary else "cog"
+    pattern = re.compile(rf"chirps-v3\.0\.(\d{{4}})\.(\d{{2}})\.{extension}$")
+    available = []
+    for name in ftp.list_names(_MONTH_DIRECTORIES[preliminary]):
+        match = pattern.search(name)
+        if match is not None:
+            year, month = (int(value) for value in match.groups())
+            try:
+                available.append(Month.from_date(dt.datetime(year, month, 1)))
+            except ValueError:
+                continue
+    if available:
+        return max(available)
+    raise DataValidationError("CHIRPS monthly listing contains no recognizable raster assets")
 
 
 def _read_asset(

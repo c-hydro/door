@@ -52,10 +52,19 @@ iterated.
 Operational workflows also use `get_last_published_ts()` to determine the provider
 input boundary before comparing it with destination completeness. This method is an
 explicit live operation. It accepts the facade's operational `options`; a source whose
-publication policy depends on an option must honor it. CHIRPS returns the newest daily
-preliminary timestep when `get_prelim` is omitted or true, and the newest finalized
-satellite day when it is false. Discovery lists provider directories and does not
-download raster content.
+publication policy depends on an option must honor it. Retained request defaults include
+product, variables, bounds, temporal frequency, aggregations, qualifiers, and options.
+The facade builds a placeholder request from all of them, resolves it through the same
+capability and `_resolve_request()` path used by `fetch()`, and passes the result to
+`get_last_published_ts(request)`. The placeholder time is not an availability limit.
+Sources therefore receive one validated request and do not duplicate selector defaults
+or validation in their availability implementation.
+
+CHIRPS returns a `Day`, `Dekad`, or `Month` matching the request's output stream. Within
+that stream it selects preliminary availability when `get_prelim` is true and finalized
+availability when false. Daily `rnl` always uses finalized availability because CHIRPS
+does not advertise a preliminary `rnl` stream. Discovery lists provider directories and
+does not download raster content.
 
 ## Capabilities, validation, and request resolution
 
