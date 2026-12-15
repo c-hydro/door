@@ -1,13 +1,14 @@
 # Core download contract
 
-Status: approved by the maintainer on 2026-12-07 and revised on 2026-12-14 to replace
-the delivery-representation container with explicit temporal and spatial capabilities;
-provider migration remains pending.
+Status: approved by the maintainer on 2026-12-07, revised on 2026-12-14 to replace the
+delivery-representation container with explicit temporal and spatial capabilities, and
+revised on 2026-12-15 during the provisional CHIRPS migration.
 
 This note resolves the contract-design gate for `DownloadRequest`, `DataItem`,
 `DownloadResult`, source-capability, error, and persistence APIs. The behaviour described
 here is implemented under `door.core` and proven with synthetic monitoring and forecast
-adapters. No real provider has been migrated to the contract yet.
+adapters. CHIRPS is the first real provider being used to refine the source-author and
+temporary-resource lifecycle before the migration pattern is treated as stable.
 
 ## Implementation status
 
@@ -32,11 +33,10 @@ Focused tests exercise the complete core recursively, including synthetic monito
 forecast adapters. Public definitions under `door.core` have Google-style docstrings
 checked against their implementations and tests.
 
-The request-based compatibility method does not yet translate the existing legacy
-`get_data(time_range, bounds, destination, options)` signature or JSON configuration.
-That translation belongs to the workflow-facing migration layer after a real source uses
-the core. Lazy source registration, optional dependency isolation, transport hardening,
-and provider migration also remain pending.
+The request-based facade retains the existing
+`get_data(time_range, bounds, destination, options)` workflow boundary. CHIRPS now has a
+source-owned legacy v3 configuration translator and lazy registration; other providers
+remain on the legacy path until they are migrated individually.
 
 ## Responsibility boundary
 
@@ -207,3 +207,8 @@ d3tools persistence function are complete. The next implementation phase makes t
 releasable before migrating one simple monitoring source. Source-by-source migration
 does not precede lazy registration, constructor side-effect removal, and the shared
 transport decisions required by that source.
+
+The first CHIRPS implementation exposed unnecessary source-author boilerplate and the
+need to distinguish output timesteps from provider retrieval units. The approved
+follow-up design and implementation sequence are recorded in
+[Source fetch and temporary-resource lifecycle plan](source-fetch-lifecycle-plan.md).

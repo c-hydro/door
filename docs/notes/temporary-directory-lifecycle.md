@@ -1,5 +1,8 @@
 # Temporary-directory lifecycle
 
+Status: legacy downloader behaviour. The provider-independent replacement is planned
+in [Source fetch and temporary-resource lifecycle plan](source-fetch-lifecycle-plan.md).
+
 The base downloader owns the temporary directories it creates while processing source
 timesteps. Python's context-managed `TemporaryDirectory` is the single owner responsible
 for cleanup; paths are not also registered in global process-exit state.
