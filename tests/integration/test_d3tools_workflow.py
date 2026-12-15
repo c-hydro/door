@@ -9,7 +9,6 @@ from d3tools.timestepping import Day, TimeRange
 from door.core import (
     DataSource,
     DataSourceRegistry,
-    DownloadResult,
     MonitoringDataItem,
     MonitoringIdentity,
     OptionCapability,
@@ -64,27 +63,23 @@ class _SyntheticWorkflowSource(DataSource):
     requests = []
     payloads = []
 
-    def _fetch(self, request):
+    def _fetch_items(self, request, context):
         self.requests.append(request)
         payload = _Payload()
         self.payloads.append(payload)
-
-        def items(context):
-            yield MonitoringDataItem(
-                MonitoringIdentity(
-                    source="PHASE2-SYNTHETIC",
-                    product=request.product,
-                    variables=request.variables,
-                    valid_time=Day.from_date(request.time.start),
-                    temporal_frequency=request.temporal_frequency,
-                    aggregations=request.aggregations,
-                    qualifiers=request.qualifiers,
-                ),
-                payload,
-                metadata={"synthetic": True},
-            )
-
-        return DownloadResult(items)
+        yield MonitoringDataItem(
+            MonitoringIdentity(
+                source="PHASE2-SYNTHETIC",
+                product=request.product,
+                variables=request.variables,
+                valid_time=Day.from_date(request.time.start),
+                temporal_frequency=request.temporal_frequency,
+                aggregations=request.aggregations,
+                qualifiers=request.qualifiers,
+            ),
+            payload,
+            metadata={"synthetic": True},
+        )
 
 
 def test_supported_json_shape_constructs_executes_persists_and_cleans(monkeypatch):

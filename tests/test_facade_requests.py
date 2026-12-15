@@ -10,7 +10,6 @@ from d3tools.timestepping import TimeRange
 from door.core import (
     DataSource,
     DataSourceRegistry,
-    DownloadResult,
     ProductCapabilities,
     RequestValidationError,
     SourceCapabilities,
@@ -42,8 +41,8 @@ class _SyntheticSource(DataSource):
         ),
     )
 
-    def _fetch(self, request):
-        return DownloadResult(lambda context: ())
+    def _fetch_items(self, request, context):
+        return ()
 
 
 @pytest.fixture

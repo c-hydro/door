@@ -14,7 +14,6 @@ from door.core import (
     DataSource,
     DataValidationError,
     DownloadRequest,
-    DownloadResult,
     EnsembleIdentity,
     ForecastDataItem,
     ForecastIdentity,
@@ -77,11 +76,7 @@ class _SyntheticMonitoringSource(DataSource):
         self.error = error
         self.operations = []
 
-    def _fetch(self, request):
-        self.operations.append("build-result")
-        return DownloadResult(lambda context: self._items(context, request))
-
-    def _items(self, context, request):
+    def _fetch_items(self, request, context):
         self.operations.append("provider-operation")
         if self.error is not None:
             raise self.error
@@ -128,10 +123,8 @@ class _SyntheticForecastSource(DataSource):
 
     capabilities = _FORECAST_CAPABILITIES
 
-    def _fetch(self, request):
-        return DownloadResult(lambda context: self._items(request))
-
-    def _items(self, request):
+    def _fetch_items(self, request, context):
+        del context
         issue_time = request.time.start
         valid_time = TimeRange(
             issue_time + dt.timedelta(hours=6),
@@ -190,8 +183,8 @@ class TestDataSourceBoundary:
 
     def test_missing_static_capabilities_are_rejected(self):
         class MissingCapabilities(DataSource):
-            def _fetch(self, request):
-                return DownloadResult(lambda context: [])
+            def _fetch_items(self, request, context):
+                return ()
 
         with pytest.raises(ConfigurationError, match="class level"):
             MissingCapabilities.source_capabilities()
@@ -210,7 +203,7 @@ class TestDataSourceBoundary:
 
         result = adapter.fetch(_monitoring_request())
 
-        assert adapter.operations == ["build-result"]
+        assert adapter.operations == []
         assert not result.closed
 
     def test_provider_work_runs_through_result_stream(self):
@@ -224,7 +217,7 @@ class TestDataSourceBoundary:
             assert item.identity.variables == ("rain",)
             assert item.metadata["provider"] == "synthetic"
 
-        assert adapter.operations == ["build-result", "provider-operation"]
+        assert adapter.operations == ["provider-operation"]
 
     def test_expected_absence_is_an_event_not_an_item_or_exception(self):
         adapter = _SyntheticMonitoringSource(missing=True)
@@ -252,15 +245,22 @@ class TestDataSourceBoundary:
         assert result.summary.failed
         assert not result.summary.completed
 
-    def test_adapter_contract_rejects_non_result(self):
-        class InvalidAdapter(DataSource):
-            capabilities = _MONITORING_CAPABILITIES
+    def test_source_specific_resolution_is_revalidated(self):
+        class InvalidResolver(_SyntheticMonitoringSource):
+            def _resolve_request(self, request):
+                return DownloadRequest(
+                    product=request.product,
+                    variables=("temperature",),
+                    time=request.time,
+                    bounds=request.bounds,
+                    temporal_frequency=request.temporal_frequency,
+                    aggregations=request.aggregations,
+                    qualifiers=request.qualifiers,
+                    options=request.options,
+                )
 
-            def _fetch(self, request):
-                return []
-
-        with pytest.raises(TypeError, match="DownloadResult"):
-            InvalidAdapter().fetch(_monitoring_request())
+        with pytest.raises(RequestValidationError, match="unsupported variables"):
+            InvalidResolver().fetch(_monitoring_request())
 
     def test_source_adapter_is_a_compatibility_alias(self):
         from door.core import SourceAdapter
@@ -278,7 +278,7 @@ class TestDataSourceBoundary:
         returned = adapter.get_data(_monitoring_request(), destination)
 
         assert returned is None
-        assert adapter.operations == ["build-result", "provider-operation"]
+        assert adapter.operations == ["provider-operation"]
         assert len(destination.writes) == 1
         payload, time, metadata, tags = destination.writes[0]
         assert payload == b"monitoring"

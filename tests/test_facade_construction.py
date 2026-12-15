@@ -4,7 +4,6 @@ from door.base_downloaders import LegacyDownloader
 from door.core import (
     DataSource,
     DataSourceRegistry,
-    DownloadResult,
     ProductCapabilities,
     SourceCapabilities,
     SupportStatus,
@@ -30,8 +29,8 @@ class _SyntheticSource(DataSource):
         ),
     )
 
-    def _fetch(self, request):
-        return DownloadResult(lambda context: ())
+    def _fetch_items(self, request, context):
+        return ()
 
 
 def _registry(constructions):

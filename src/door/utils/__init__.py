@@ -6,6 +6,7 @@ from .ftp import FTPTransport
 from .http import HTTPTransport
 from .processes import CommandResult, run_command
 from .retry import RetryPolicy
+from .io import open_raster
 
 __all__ = [
     "CommandResult",
@@ -19,4 +20,5 @@ __all__ = [
     "run_command",
     "safe_extract_tar",
     "safe_extract_zip",
+    "open_raster",
 ]

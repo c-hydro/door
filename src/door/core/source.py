@@ -1,25 +1,28 @@
 """Data-source boundary for the core download contract."""
 
 from abc import ABC, abstractmethod
-from typing import ClassVar
+from collections.abc import Iterable
+from typing import Any, ClassVar
 
 from d3tools.data import Dataset
 from d3tools.timestepping import TimeRange, TimeStep
 
 from .capabilities import SourceCapabilities
 from .errors import ConfigurationError
+from .items import DataItem
 from .persistence import DatasetItemMapper, save_to_d3dataset
 from .request import DownloadRequest
-from .result import DownloadResult
+from .result import DownloadContext, DownloadResult
 
 
 class DataSource(ABC):
     """Base class for side-effect-free provider source construction.
 
     Subclasses publish static `capabilities` at class level and implement
-    `_fetch()` by constructing a `DownloadResult`. Authentication, provider
-    connections, filesystem discovery, and downloads belong inside explicit result
-    operations rather than module import or source construction.
+    `_fetch_items()` as a lazy item iterable. The base class validates and resolves
+    requests and constructs `DownloadResult`. Authentication, provider connections,
+    filesystem discovery, and downloads belong inside `_fetch_items()` rather than
+    module import, source construction, or `fetch()`.
 
     Attributes:
         capabilities: Provider-independent source metadata usable without creating an
@@ -58,17 +61,18 @@ class DataSource(ABC):
             ConfigurationError: If subclass capabilities are missing or malformed.
             RequestValidationError: If static capabilities reject request selectors.
             UnsupportedSelectionError: If an output selection is unsupported.
-            TypeError: If the subclass returns something other than `DownloadResult`.
-            ProviderError: Any provider failure raised while the subclass prepares the
-                result. Provider work should normally occur later during result use.
+
+        Note:
+            Provider work is lazy. Provider and content failures are raised later when
+            the returned result is entered and iterated.
         """
-        request = self.source_capabilities().resolve_request(request)
-        result = self._fetch(request)
-        if not isinstance(result, DownloadResult):
-            raise TypeError(
-                f"{type(self).__name__}._fetch() must return DownloadResult"
-            )
-        return result
+        capabilities = self.source_capabilities()
+
+        request = capabilities.resolve_request(request)
+        request = self._resolve_request(request)
+        capabilities.validate_request(request)
+
+        return DownloadResult(lambda context: self._fetch_items(request, context))
 
     def get_data(
         self,
@@ -122,9 +126,47 @@ class DataSource(ABC):
         )
 
     @abstractmethod
-    def _fetch(self, request: DownloadRequest) -> DownloadResult:
-        """Construct the lazy result for an already validated request."""
+    def _fetch_items(
+        self,
+        request: DownloadRequest,
+        context: DownloadContext,
+    ) -> Iterable[DataItem[Any]]:
+        """Yield provider items lazily for a fully resolved, validated request.
+
+        Provider connections and temporary resources opened by this generator must
+        be released when it closes. `DownloadResult` closes the iterator on normal
+        completion, failure, and early result closure.
+
+        Args:
+            request: Request after capability and source-specific resolution.
+            context: Result-owned event and temporary-workspace interface.
+
+        Returns:
+            A lazy iterable of data items owned by the result.
+
+        Raises:
+            ProviderError: If provider access or content processing fails.
+        """
         raise NotImplementedError
+
+    def _resolve_request(self, request: DownloadRequest) -> DownloadRequest:
+        """Apply source-specific request defaults and conditional validation.
+
+        Static capability defaults have already been applied. The returned request is
+        validated against the capabilities again before result construction.
+
+        Args:
+            request: Request resolved through `SourceCapabilities.resolve_request()`.
+
+        Returns:
+            The source-resolved request. The default implementation returns it
+            unchanged.
+
+        Raises:
+            RequestValidationError: If source-specific selector relationships are
+                invalid.
+        """
+        return request
 
 
 # Compatibility name retained while pre-release internal users migrate.

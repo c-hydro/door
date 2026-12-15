@@ -23,7 +23,8 @@ The provider-independent core now includes:
 - typed request, provider, content, lifecycle, and persistence errors;
 - static source, product, temporal, spatial, qualifier, credential, and support
   metadata;
-- a `DataSource` boundary that validates before constructing a lazy result;
+- a `DataSource` boundary that resolves and validates requests, constructs the lazy
+  result, and delegates source-owned iteration to `_fetch_items()`;
 - a separate `save_to_d3dataset()` function with partial reports and injectable
   destination mapping; and
 - a request-based `DataSource.get_data()` compatibility convenience that composes the
@@ -88,6 +89,21 @@ spatial items. The adapter decides how to divide the request into provider calls
 requested time selection describes desired outputs rather than remote request
 cardinality; an adapter may retrieve extra input periods when required to construct an
 output interval.
+
+## Source extension contract
+
+`DataSource.fetch()` owns the common boundary. It applies declarative capability
+defaults, calls the side-effect-free `_resolve_request()` hook for conditional
+source-specific defaults and validation, validates the returned request again, and
+constructs `DownloadResult`. Provider implementations do not override `fetch()` or
+construct results; they implement `_fetch_items(request, context)`.
+
+The item generator owns source-specific timestep iteration, provider grouping,
+transport lifetime, absence events, and item construction. Provider work remains lazy:
+connections and files are opened inside the generator and are released when the
+generator closes on completion, failure, or early result closure. Sources use shared
+transports, raster I/O, staging, and public d3tools timestep utilities, but are not
+forced through monitoring-specific hook or grouping hierarchies.
 
 ## Streaming result and lifecycle
 

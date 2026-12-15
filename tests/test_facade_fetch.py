@@ -40,9 +40,12 @@ class _RecordingSource(DataSource):
     def __init__(self):
         self.requests = []
 
-    def _fetch(self, request):
+    def _resolve_request(self, request):
         self.requests.append(request)
-        return DownloadResult(lambda context: ())
+        return request
+
+    def _fetch_items(self, request, context):
+        return ()
 
 
 def _facade(source_type=_RecordingSource, **kwargs):
@@ -104,13 +107,16 @@ def test_fetch_does_not_require_or_create_a_destination(monkeypatch):
 
 def test_provider_failure_propagates_without_result_ownership_transfer():
     class FailingSource(_RecordingSource):
-        def _fetch(self, request):
+        def _fetch_items(self, request, context):
             raise ProviderError("provider unavailable")
+            yield
 
     facade = _facade(FailingSource)
+    result = facade.fetch(_time_range())
 
     with pytest.raises(ProviderError, match="provider unavailable"):
-        facade.fetch(_time_range())
+        with result:
+            list(result)
 
 
 def test_direct_facade_construction_cannot_create_a_legacy_downloader():

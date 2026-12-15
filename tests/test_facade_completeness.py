@@ -9,7 +9,6 @@ from d3tools.timestepping import Day
 from door.core import (
     DataSource,
     DataSourceRegistry,
-    DownloadResult,
     ProductCapabilities,
     ProviderError,
     SourceCapabilities,
@@ -35,8 +34,8 @@ class _AvailableSource(DataSource):
         ),
     )
 
-    def _fetch(self, request):
-        return DownloadResult(lambda context: ())
+    def _fetch_items(self, request, context):
+        return ()
 
     def get_last_published_ts(self):
         return Day.from_date(dt.datetime(2024, 1, 5))

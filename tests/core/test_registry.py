@@ -6,7 +6,6 @@ from door.core import (
     ConfigurationError,
     DataSource,
     DataSourceRegistry,
-    DownloadResult,
     ProductCapabilities,
     SourceCapabilities,
     SupportStatus,
@@ -35,8 +34,8 @@ def _capabilities(source="SYNTHETIC", aliases=("synthetic-alias",)):
 class _SyntheticSource(DataSource):
     capabilities = _capabilities()
 
-    def _fetch(self, request):
-        return DownloadResult(lambda context: ())
+    def _fetch_items(self, request, context):
+        return ()
 
 
 def test_registration_resolves_canonical_key_and_alias_without_construction():

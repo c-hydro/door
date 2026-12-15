@@ -50,10 +50,10 @@ class _Source(DataSource):
             ),
         ),
     )
-    result_factory = staticmethod(lambda: DownloadResult(lambda context: ()))
+    item_factory = staticmethod(lambda context: ())
 
-    def _fetch(self, request):
-        return self.result_factory()
+    def _fetch_items(self, request, context):
+        return self.item_factory(context)
 
 
 def _facade(source_type=_Source, destination=None, mapper=None):
@@ -106,7 +106,7 @@ def test_absence_only_result_makes_no_writes():
         yield
 
     class AbsentSource(_Source):
-        result_factory = staticmethod(lambda: DownloadResult(absent_items))
+        item_factory = staticmethod(absent_items)
 
     facade = _facade(AbsentSource, destination)
 
@@ -116,8 +116,9 @@ def test_absence_only_result_makes_no_writes():
 
 def test_provider_failure_propagates_unchanged():
     class FailingSource(_Source):
-        def _fetch(self, request):
+        def _fetch_items(self, request, context):
             raise ProviderError("provider unavailable")
+            yield
 
     facade = _facade(FailingSource, _Destination())
 
@@ -138,7 +139,7 @@ def test_persistence_failure_retains_partial_report():
     )
 
     class ItemSource(_Source):
-        result_factory = staticmethod(lambda: DownloadResult(lambda context: (item,)))
+        item_factory = staticmethod(lambda context: (item,))
 
     destination = _Destination(write_error=OSError("disk full"))
     facade = _facade(

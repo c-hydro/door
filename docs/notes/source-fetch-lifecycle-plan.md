@@ -2,15 +2,15 @@
 
 Date: 2026-12-15
 
-Status: approved design direction, pending core refactoring. CHIRPS is the first source
-used to validate the design.
+Status: revised design direction implemented at the core source boundary. CHIRPS and
+JRA are the first sources used to validate the source-owned orchestration model.
 
 ## Motivation
 
 The first CHIRPS migration proved that `DownloadResult` provides useful lifecycle,
 event, and cleanup guarantees, but also exposed too much orchestration to source
-authors. A source should not normally construct a `DownloadResult` around a callback or
-repeat the standard output-timestep loop.
+authors. A source should not construct a `DownloadResult` around a callback, but it does
+need freedom to control output iteration, provider grouping, and resource lifetimes.
 
 The legacy `single_temp_folder` switch addressed a real provider constraint, but mixed
 two separate concepts:
@@ -35,35 +35,28 @@ Concrete output periods remain public d3tools timestep values carried by
 `MonitoringIdentity`. If a required period does not exist in d3tools, support is not
 added privately inside an individual source as a permanent solution.
 
-### The core owns result construction and ordinary iteration
+### The core owns result construction; sources own iteration
 
-`DataSource.fetch()` will continue returning `DownloadResult`; this preserves lazy
-execution, structured events, summaries, deterministic item cleanup, and result-owned
-resources. Ordinary source implementations will not construct the result themselves.
-
-A monitoring-oriented source hook will express provider work directly, conceptually:
+`DataSource.fetch()` validates and resolves the request, applies the optional
+source-specific `_resolve_request()` hook, validates the result again, and constructs
+`DownloadResult`. Source implementations provide one lazy item hook:
 
 ```python
-def _fetch_timestep(self, request, timestep, context):
-    ...
+def _fetch_items(self, request, context):
+    yield ...
 ```
 
-The shared monitoring path will:
-
-1. resolve and validate the request;
-2. obtain aligned output timesteps from d3tools;
-3. iterate those timesteps lazily;
-4. invoke the provider hook;
-5. emit a structured absence event when an expected output is unpublished; and
-6. construct the common `MonitoringDataItem` identity and payload.
-
-The generic `DataSource` contract remains available for forecasts, provider APIs that
-return complete batches, and other sources that do not fit timestep-oriented monitoring.
+The source owns timestep generation, provider grouping, transport lifetime, absence
+events, and item construction. This deliberately permits a CHIRPS source to iterate
+one output at a time and a JRA source to open one monthly provider asset for many
+outputs without adding separate monitoring, grouping, or prepared-state abstractions.
+Sources must use public d3tools timestep generation rather than implementing private
+calendar alignment.
 
 ### Provider retrieval cardinality remains source-owned
 
-Shared output iteration does not require one provider request per output timestep. A
-source may reuse a provider retrieval unit across several outputs:
+Source-owned output iteration does not require one provider request per output
+timestep. A source may reuse a provider retrieval unit across several outputs:
 
 | Requested outputs | Example provider retrieval unit | Intended lifetime |
 | --- | --- | --- |
@@ -135,16 +128,17 @@ before yielding.
 
 ### 1. Simplify the source extension point
 
-- Move ordinary `DownloadResult` construction into the core source boundary.
-- Introduce a monitoring-specific shared iteration path rather than placing monitoring
-  assumptions on every `DataSource`.
-- Replace source callbacks that return `DownloadResult` with direct retrieval hooks.
-- Keep `DownloadResult` as the public return type of `fetch()`.
+- Keep `DownloadResult` construction inside `DataSource.fetch()`.
+- Make `_fetch_items(request, context)` the single required source hook.
+- Keep `_resolve_request(request)` as an optional, side-effect-free hook for conditional
+  defaults and validation that capabilities cannot express declaratively.
+- Revalidate the source-resolved request before constructing the result.
 
 Acceptance criteria:
 
-- a simple monitoring source does not construct `DownloadResult` or write a lambda;
+- no source constructs `DownloadResult` or writes its internal callback;
 - provider operations remain lazy until result iteration;
+- a source may keep a transport open across its complete item generator;
 - existing result events, summaries, and cleanup semantics remain tested.
 
 ### 2. Delegate timestep generation to d3tools
@@ -162,11 +156,11 @@ Acceptance criteria:
   consumer interruption.
 - Document that request-wide staging is exceptional rather than the default.
 
-### 4. Support provider retrieval groups
+### 4. Validate source-owned provider retrieval groups
 
-- Allow a source to group aligned output timesteps by provider retrieval key.
+- Let a source group aligned output timesteps by provider retrieval key.
 - Acquire each provider unit once and yield all outputs derived from it before cleanup.
-- Keep the default path simple for one-asset-per-output sources.
+- Keep one-asset-per-output sources free of grouping abstractions.
 - Add synthetic daily-file, monthly-bundle, and annual-bundle tests proving bounded
   temporary storage and no repeated downloads.
 
@@ -183,7 +177,7 @@ Acceptance criteria:
 - Remove `pentadal` from `TemporalCapabilities` and request tests.
 - Remove the private CHIRPS pentad timestep and direct pentadal planning branch.
 - Retain pentad URL construction only as an internal detail of dekadal retrieval.
-- Rework CHIRPS onto the shared monitoring extension point.
+- Rework CHIRPS onto `_fetch_items()` with one request-scoped FTP transport.
 - Preserve daily `sat`/`rnl`, monthly output, preliminary fallback, bounded COG reads,
   atomic dekadal pairs, absence events, and legacy v3 configuration translation.
 
