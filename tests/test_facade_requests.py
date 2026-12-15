@@ -129,13 +129,19 @@ def test_failed_validation_does_not_change_later_requests(facade):
     assert facade.build_request(_time_range()).variables == ("rain",)
 
 
-def test_variables_must_be_configured():
+def test_omitted_variables_default_to_every_variable_in_default_product():
     registry = DataSourceRegistry()
     registry.register("SYNTHETIC", lambda: _SyntheticSource)
-    facade = DOORDownloader(source="SYNTHETIC", source_registry=registry)
+    facade = DOORDownloader(
+        source="SYNTHETIC",
+        source_registry=registry,
+        bounds=BoundingBox(0, 1, 2, 3),
+    )
 
-    with pytest.raises(RequestValidationError, match="configured"):
-        facade.build_request(_time_range())
+    request = facade.build_request(_time_range())
+
+    assert request.product is None
+    assert request.variables == ("rain", "temperature")
 
 
 def test_direct_facade_construction_requires_a_registered_source():

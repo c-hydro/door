@@ -56,7 +56,8 @@ class DOORDownloader:
             source_registry: Registry used to resolve `source`. Defaults to the shared
                 provider-independent registry.
             product: Optional source product retained as a request default.
-            variables: Optional variables retained as request defaults.
+            variables: Optional variables retained as request defaults. When omitted,
+                requests select every variable advertised by their selected product.
             bounds: Optional spatial bounds retained as a request default.
             destination: Optional d3tools destination used by persistence calls.
             temporal_frequency: Optional output frequency retained as a request default.
@@ -240,7 +241,9 @@ class DOORDownloader:
             time_range: d3tools time range or non-empty datetime sequence.
             space_bounds: Optional call-specific bounds.
             product: Optional call-specific product, including an explicit `None`.
-            variables: Optional call-specific variable sequence.
+            variables: Optional call-specific variable sequence. If neither the call
+                nor facade defaults provide one, all variables from the selected
+                product capabilities are used.
             temporal_frequency: Optional call-specific output frequency.
             aggregations: Temporal aggregation overrides merged by variable.
             qualifiers: Identity qualifier overrides.
@@ -267,7 +270,7 @@ class DOORDownloader:
             self._request_defaults["variables"] if variables is _UNSET else variables
         )
         if selected_variables is None:
-            raise RequestValidationError("'variables' must be configured")
+            selected_variables = self._default_variables(selected_product)
         selected_frequency = (
             self._request_defaults["temporal_frequency"]
             if temporal_frequency is _UNSET
@@ -289,6 +292,32 @@ class DOORDownloader:
                 "options", self._request_defaults["options"], options
             ),
         )
+
+    def _default_variables(self, product: str | None) -> tuple[str, ...]:
+        """Return every variable advertised by the selected product."""
+        capabilities = self._resolve_data_source().source_capabilities()
+        if product is None:
+            matches = [value for value in capabilities.products if value.default]
+            if not matches:
+                raise RequestValidationError(
+                    f"source '{capabilities.source}' requires an explicit product"
+                )
+        else:
+            if not isinstance(product, str) or not product.strip():
+                raise RequestValidationError(
+                    "'product' must be a non-empty string or None"
+                )
+            matches = [
+                value
+                for value in capabilities.products
+                if value.name is not None
+                and value.name.casefold() == product.casefold()
+            ]
+            if not matches:
+                raise RequestValidationError(
+                    f"unsupported product for '{capabilities.source}': {product}"
+                )
+        return matches[0].variables
 
     def fetch(
         self,
