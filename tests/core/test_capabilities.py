@@ -71,9 +71,13 @@ class TestTemporalCapabilities:
             aggregations={"rain": ["sum"]},
         )
 
-        assert temporal.frequencies == ("hourly", "daily")
-        assert temporal.default_frequency == "daily"
+        assert temporal.frequencies == ("h", "d")
+        assert temporal.default_frequency == "d"
         assert temporal.aggregations == {"rain": ("sum",)}
+
+    def test_rejects_equivalent_frequency_aliases(self):
+        with pytest.raises(ConfigurationError, match="equivalent"):
+            TemporalCapabilities(frequencies=("daily", "d"))
 
     def test_default_must_be_supported(self):
         with pytest.raises(ConfigurationError, match="default_frequency"):
@@ -240,7 +244,7 @@ class TestSourceCapabilities:
             _request(temporal_frequency=None, qualifiers={"version": "v1"})
         )
 
-        assert resolved.temporal_frequency == "daily"
+        assert resolved.temporal_frequency == "d"
 
     def test_rejects_unknown_explicit_product(self):
         capabilities = SourceCapabilities(

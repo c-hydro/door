@@ -109,7 +109,7 @@ class TestDefaultDatasetMapping:
         assert options["agg_method"] == "sum"
         assert options["partition"] == "west"
         assert options["publication_state"] == "preliminary"
-        assert options["temporal_frequency"] == "daily"
+        assert options["temporal_frequency"] == "d"
 
     def test_forecast_mapping_uses_issue_time_and_preserves_valid_axes(self):
         item = _forecast_item()

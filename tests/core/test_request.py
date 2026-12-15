@@ -4,7 +4,7 @@ import datetime as dt
 
 import pytest
 from d3tools.spatial import BoundingBox
-from d3tools.timestepping import TimeRange
+from d3tools.timestepping import Day, TimeRange
 
 from door.core import DownloadRequest, RequestValidationError
 
@@ -38,8 +38,27 @@ class TestDownloadRequest:
             aggregations={"rain": " sum "},
         )
 
-        assert request.temporal_frequency == "daily"
+        assert request.temporal_frequency == "d"
         assert request.aggregations == {"rain": "sum"}
+
+    @pytest.mark.parametrize("frequency", ["d", "day", "days", "daily", " DAILY "])
+    def test_normalizes_equivalent_frequency_aliases(self, frequency):
+        assert _request(temporal_frequency=frequency).temporal_frequency == "d"
+
+    def test_exposes_aligned_timesteps_for_resolved_frequency(self):
+        request = _request(
+            time=TimeRange(
+                dt.datetime(2026, 1, 1, 12),
+                dt.datetime(2026, 1, 2, 12),
+            ),
+            temporal_frequency="daily",
+        )
+
+        assert request.timesteps == (Day(2026, 1), Day(2026, 2))
+
+    def test_timesteps_require_a_resolved_frequency(self):
+        with pytest.raises(RequestValidationError, match="must be resolved"):
+            _request().timesteps
 
     def test_copies_nested_mappings_and_bounds(self):
         qualifiers = {"levels": ["surface"]}
@@ -65,6 +84,11 @@ class TestDownloadRequest:
     def test_rejects_invalid_named_selectors(self, field, value):
         with pytest.raises(RequestValidationError, match=field):
             _request(**{field: value})
+
+    @pytest.mark.parametrize("frequency", ["fortnightly", "weekly"])
+    def test_rejects_frequency_without_supported_timestep_generation(self, frequency):
+        with pytest.raises(RequestValidationError, match="temporal frequency"):
+            _request(temporal_frequency=frequency)
 
     @pytest.mark.parametrize(
         "aggregations",

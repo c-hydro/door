@@ -73,7 +73,7 @@ def test_defaults_build_a_fresh_immutable_request(facade):
     assert first.product == "analysis"
     assert first.variables == ("rain",)
     assert first.bounds.bbox == (0, 1, 2, 3)
-    assert first.temporal_frequency == "hourly"
+    assert first.temporal_frequency == "h"
     assert first.qualifiers == {"version": "v1"}
     assert first.options == {"retry": 2, "headers": {"accept": "netcdf"}}
 
@@ -95,7 +95,7 @@ def test_call_overrides_replace_scalars_and_merge_mappings(facade):
     assert request.product is None
     assert request.variables == ("temperature",)
     assert request.bounds.bbox == (10, 11, 12, 13)
-    assert request.temporal_frequency == "daily"
+    assert request.temporal_frequency == "d"
     assert request.aggregations == {"rain": "sum"}
     assert request.qualifiers == {"version": "v2", "level": "surface"}
     assert request.options == {

@@ -37,7 +37,7 @@ def test_cases_cover_variables_aggregations_tiles_state_and_identity():
     assert cases[0] == {
         "version": "v2",
         "product": "analysis",
-        "temporal_frequency": "daily",
+        "temporal_frequency": "d",
         "variable": "rain",
         "agg_method": "sum",
         "tile": "west",

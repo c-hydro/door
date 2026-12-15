@@ -7,7 +7,7 @@ from types import MappingProxyType
 from typing import Any
 
 from d3tools.spatial import BoundingBox
-from d3tools.timestepping import TimeRange
+from d3tools.timestepping import TimeRange, find_unit_of_time
 
 from ._values import freeze_value
 from .errors import (
@@ -130,9 +130,11 @@ class TemporalCapabilities:
     """Declare temporal outputs supported by a product.
 
     Attributes:
-        frequencies: Finite output frequencies the source can deliver.
-        default_frequency: Frequency selected when a request omits one. ``None``
-            requires an explicit selection when multiple frequencies are supported.
+        frequencies: Finite output frequencies the source can deliver. Accepted
+            d3tools aliases are stored as canonical single-character unit codes.
+        default_frequency: Frequency selected when a request omits one. Accepted
+            aliases are canonicalized; ``None`` requires an explicit selection when
+            multiple frequencies are supported.
         aggregations: Variables mapped to supported temporal aggregation methods.
         coverage: Optional known static temporal coverage.
 
@@ -147,13 +149,35 @@ class TemporalCapabilities:
 
     def __post_init__(self) -> None:
         """Normalize temporal capability values into immutable collections."""
-        object.__setattr__(
-            self,
+        frequency_names = _configuration_names(
+            self.frequencies,
             "frequencies",
-            _configuration_names(self.frequencies, "frequencies", allow_empty=True),
+            allow_empty=True,
         )
+        try:
+            frequencies = tuple(find_unit_of_time(value) for value in frequency_names)
+        except (KeyError, TypeError, ValueError) as error:
+            raise ConfigurationError(f"invalid temporal frequency: {error}") from error
+        if "w" in frequencies:
+            raise ConfigurationError(
+                "weekly frequency is not supported by d3tools timestep generation"
+            )
+        if len(set(frequencies)) != len(frequencies):
+            raise ConfigurationError(
+                "'frequencies' cannot contain equivalent time-unit aliases"
+            )
+        object.__setattr__(self, "frequencies", frequencies)
         if self.default_frequency is not None:
-            default = _configuration_name(self.default_frequency, "default_frequency")
+            configured_default = _configuration_name(
+                self.default_frequency,
+                "default_frequency",
+            )
+            try:
+                default = find_unit_of_time(configured_default)
+            except (KeyError, TypeError, ValueError) as error:
+                raise ConfigurationError(
+                    f"invalid default temporal frequency: {error}"
+                ) from error
             if default not in self.frequencies:
                 raise ConfigurationError(
                     "'default_frequency' must be one of the supported frequencies"

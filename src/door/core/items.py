@@ -8,7 +8,7 @@ from enum import StrEnum
 from typing import Any, Generic, TypeVar
 
 from d3tools.spatial import BoundingBox
-from d3tools.timestepping import TimeRange, TimeStep
+from d3tools.timestepping import TimeRange, TimeStep, find_unit_of_time
 
 from ._values import freeze_mapping, normalize_names
 from .errors import DataValidationError, RequestValidationError, ResultClosedError
@@ -92,7 +92,8 @@ class DataIdentity:
         valid_time: d3tools `TimeStep` or `TimeRange` for which the data is valid.
             Concrete timestep subclasses are preserved.
         publication_state: Provider publication state for the available data.
-        temporal_frequency: Optional temporal frequency represented by the payload.
+        temporal_frequency: Optional temporal frequency represented by the payload,
+            normalized to a canonical d3tools unit code.
         aggregations: Variables mapped to temporal aggregations used for the payload.
         product: Optional source-defined dataset family or collection.
         bounds: Optional spatial extent covered by the payload.
@@ -165,11 +166,18 @@ class DataIdentity:
                 "'temporal_frequency' must be a non-empty string or None"
             )
         if self.temporal_frequency is not None:
-            object.__setattr__(
-                self,
-                "temporal_frequency",
-                self.temporal_frequency.strip(),
-            )
+            try:
+                temporal_frequency = find_unit_of_time(self.temporal_frequency)
+            except (KeyError, TypeError, ValueError) as error:
+                raise DataValidationError(
+                    f"unsupported temporal frequency: {self.temporal_frequency!r}"
+                ) from error
+            if temporal_frequency == "w":
+                raise DataValidationError(
+                    "weekly temporal frequency is not supported by d3tools "
+                    "timestep generation"
+                )
+            object.__setattr__(self, "temporal_frequency", temporal_frequency)
         try:
             aggregations = freeze_mapping(self.aggregations, "aggregations")
         except RequestValidationError as error:

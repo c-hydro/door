@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from d3tools.spatial import BoundingBox
-from d3tools.timestepping import TimeRange
+from d3tools.timestepping import TimeRange, TimeStep, find_unit_of_time
 
 from ._values import freeze_mapping, normalize_names
 from .errors import RequestValidationError
@@ -24,8 +24,8 @@ class DownloadRequest:
         time: Desired output range expressed with the public d3tools time model.
         bounds: Required requested spatial extent.
         product: Optional source-defined dataset family or collection.
-        temporal_frequency: Optional output frequency such as ``"daily"`` or
-            ``"dekadal"``.
+        temporal_frequency: Optional output frequency accepted by d3tools and stored
+            as its canonical unit code, such as ``"d"`` or ``"t"``.
         aggregations: Variables mapped to explicitly requested temporal aggregation
             methods. Sources with fixed temporal semantics need not expose a choice.
         qualifiers: Source-specific identity dimensions such as processing version or
@@ -79,11 +79,7 @@ class DownloadRequest:
         object.__setattr__(
             self,
             "temporal_frequency",
-            _optional_name(
-                self.temporal_frequency,
-                "temporal_frequency",
-                allow_none=True,
-            ),
+            _optional_time_unit(self.temporal_frequency),
         )
         aggregations = freeze_mapping(self.aggregations, "aggregations")
         if any(
@@ -108,6 +104,24 @@ class DownloadRequest:
         )
         object.__setattr__(self, "options", freeze_mapping(self.options, "options"))
 
+    @property
+    def timesteps(self) -> tuple[TimeStep, ...]:
+        """Return aligned output timesteps for the resolved temporal frequency.
+
+        Returns:
+            Whole d3tools timesteps intersecting `time`, aligned to their natural
+            calendar or fixed-frequency boundaries.
+
+        Raises:
+            RequestValidationError: If no temporal frequency has been selected or
+                resolved.
+        """
+        if self.temporal_frequency is None:
+            raise RequestValidationError(
+                "'temporal_frequency' must be resolved before generating timesteps"
+            )
+        return tuple(self.time.get_timesteps(self.temporal_frequency))
+
 
 def _optional_name(
     value: object,
@@ -124,3 +138,24 @@ def _optional_name(
             f"'{name}' must be a non-empty string{suffix}"
         )
     return value.strip()
+
+
+def _optional_time_unit(value: object) -> str | None:
+    """Normalize an optional d3tools temporal-frequency selector."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise RequestValidationError(
+            "'temporal_frequency' must be a non-empty string or None"
+        )
+    try:
+        unit = find_unit_of_time(value)
+    except (KeyError, TypeError, ValueError) as error:
+        raise RequestValidationError(
+            f"unsupported temporal frequency: {value!r}"
+        ) from error
+    if unit == "w":
+        raise RequestValidationError(
+            "weekly temporal frequency is not supported by d3tools timestep generation"
+        )
+    return unit

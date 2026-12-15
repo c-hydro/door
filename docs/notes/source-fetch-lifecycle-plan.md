@@ -27,9 +27,10 @@ retrieval unit without retaining every intermediate file for the complete reques
 
 ### d3tools owns timestep alignment
 
-DOOR will use `TimeRange.get_timesteps()` or `TimeRange.get_timesteps_like()` to convert
-a requested range into aligned output timesteps. DOOR will not maintain a second
-calendar-iteration implementation.
+`DownloadRequest` normalises temporal-frequency strings through d3tools and exposes
+aligned output periods through `request.timesteps`. This delegates to
+`TimeRange.get_timesteps()`; DOOR will not maintain a second calendar-iteration
+implementation.
 
 Concrete output periods remain public d3tools timestep values carried by
 `MonitoringIdentity`. If a required period does not exist in d3tools, support is not
@@ -141,10 +142,10 @@ Acceptance criteria:
 - a source may keep a transport open across its complete item generator;
 - existing result events, summaries, and cleanup semantics remain tested.
 
-### 2. Delegate timestep generation to d3tools
+### 2. Delegate timestep generation to the resolved request and d3tools
 
-- Map each supported temporal frequency to the appropriate public d3tools timestep.
-- Use `get_timesteps()` or `get_timesteps_like()` for alignment and iteration.
+- Normalise request and capability frequencies with d3tools `find_unit_of_time()`.
+- Iterate `request.timesteps`, which delegates alignment to `TimeRange.get_timesteps()`.
 - Remove source-specific calendar loops.
 - Test ranges starting and ending inside an aligned timestep and ranges crossing years.
 

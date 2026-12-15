@@ -136,8 +136,8 @@ The detailed approved design is in
 [Source fetch and temporary-resource lifecycle plan](source-fetch-lifecycle-plan.md).
 The key points are:
 
-1. d3tools owns conversion from `TimeRange` to aligned output timesteps through
-   `get_timesteps()` or `get_timesteps_like()`.
+1. `DownloadRequest` normalises temporal frequency through d3tools and exposes aligned
+   output periods as `request.timesteps`.
 2. Source authors should not construct `DownloadResult` around a callback.
 3. The core constructs the result; each source owns its item and timestep iteration.
 4. Output timestep cardinality and provider retrieval cardinality are different.
@@ -277,7 +277,7 @@ transport open across its generator; JRA should open each monthly provider unit 
 
 Once the common hooks are stable:
 
-1. implement `_fetch_items(request, context)` using d3tools `TimeRange` methods;
+1. implement `_fetch_items(request, context)` by iterating `request.timesteps`;
 2. remove CHIRPS-owned `DownloadResult` construction;
 3. construct monitoring items explicitly in the source generator;
 4. retain source-specific request validation for the daily qualifier condition;
@@ -295,7 +295,7 @@ class CHIRPSDataSource(DataSource):
 
     def _fetch_items(self, request, context):
         with FTPTransport(_FTP_HOST) as ftp:
-            for timestep in request.time.get_timesteps(...):
+            for timestep in request.timesteps:
                 retrieved = self._retrieve_assets(
                     self._plan_assets(request, timestep),
                     request.bounds,

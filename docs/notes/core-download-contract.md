@@ -68,7 +68,9 @@ configuration compatibility, and common selection. It is not the complete data i
 - `variables` is plural and may identify one or more variables held coherently in one
   payload.
 - temporal frequency and aggregations are explicit structured selectors because the core
-  uses them for output periods, validation, identity, and persistence;
+  uses them for output periods, validation, identity, and persistence. Frequency input
+  accepts d3tools spellings such as `daily` or `months` and is stored as the canonical
+  d3tools unit code (`d`, `m`, `t`, `h`, `y`, or `v`);
 - spatial bounds are required structured selectors; tiling and output partitioning are
   deferred until concrete source requirements establish their semantics;
 - validated qualifiers represent source-specific identity dimensions that do not fit
@@ -89,6 +91,12 @@ spatial items. The adapter decides how to divide the request into provider calls
 requested time selection describes desired outputs rather than remote request
 cardinality; an adapter may retrieve extra input periods when required to construct an
 output interval.
+
+After capability defaults have resolved the temporal frequency, `request.timesteps`
+returns the immutable sequence produced by
+`request.time.get_timesteps(request.temporal_frequency)`. This centralises d3tools unit
+normalisation and aligned timestep generation while leaving provider retrieval grouping
+to the source. Access before a frequency has been selected or resolved is invalid.
 
 ## Source extension contract
 

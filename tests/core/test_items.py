@@ -124,7 +124,7 @@ class TestDataIdentity:
         assert identity.variables == ("rain", "temperature")
         assert identity.partition == "west"
         assert identity.publication_state is PublicationState.PRELIMINARY
-        assert identity.temporal_frequency == "daily"
+        assert identity.temporal_frequency == "d"
 
     def test_product_and_partition_may_be_omitted(self):
         identity = _monitoring_identity(product=None, partition=None)
