@@ -1043,13 +1043,17 @@ class DOORDownloader:
             raise ValueError("No data source specified in downloader options")
 
         try:
-            cls._new_contract_registry.canonical_source(source_name)
+            canonical_source = cls._new_contract_registry.canonical_source(source_name)
         except ValueError:
             legacy_options = {"source": source_name, **init_options}
             return LegacyDownloader.from_options(legacy_options, *args)
         if args:
             raise TypeError("positional arguments are supported only by legacy sources")
-        return cls(source=source_name, **init_options)
+        init_options = cls._new_contract_registry.translate_configuration(
+            canonical_source,
+            init_options,
+        )
+        return cls(source=canonical_source, **init_options)
 
     def _resolve_data_source(self) -> DataSource:
         """Return the selected adapter, constructing it on first use."""
