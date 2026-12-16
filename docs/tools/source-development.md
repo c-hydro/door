@@ -264,15 +264,29 @@ Every stable migrated source must be listed in
 normal CI suite runs that test. Marking capabilities `STABLE` before adding the entry
 causes the gate to fail.
 
-Real-provider checks belong under `tests/live` and must be opt-in. The CHIRPS health
-check covers finalized `sat` and `rnl` daily COGs, the finalized pentad pair used for a
-dekad, and a finalized monthly COG. It discovers and decodes the newest preliminary
-daily TIFF, complete preliminary pentad pair, and preliminary monthly TIFF. It also
-checks both preliminary-enabled and final-only `get_last_published_ts()` behavior.
-`.github/workflows/source-health.yml` runs it every Monday and Thursday and supports
-manual dispatch. A failure fails the workflow and creates or updates the open `CHIRPS
-source health check failed` issue. A live failure is an investigation signal; it must
-not automatically retire or downgrade the source.
+Real-provider checks belong under `tests/live` and must be opt-in. Their scope is
+deliberately narrower than offline source tests:
+
+- discover current availability for every product, variable, qualifier, publication
+  stream, or distinct provider asset/format family used by the downloader;
+- open the latest advertised asset for each stream and verify reachability plus the
+  expected external format or schema, such as required variables, dimensions, archive
+  members, bands, or tabular columns; and
+- retrieve only the minimum data or metadata needed to detect provider path, catalogue,
+  authentication, and format changes.
+
+Do not use live tests for transformation, aggregation, spatial selection, nodata and
+scaling, missing-data policy, retry behavior, events, resource cleanup, item identity,
+or persistence. Cover those contracts in ordinary CI with mocked transports and small
+synthetic or recorded fixtures. Do not treat historical provider assets as permanent
+regression fixtures when an equivalent offline fixture can establish the behavior.
+
+`.github/workflows/source-health.yml` runs provider health checks every Monday and
+Thursday and supports manual dispatch. CHIRPS checks each provider stream and asset
+family it consumes. JRA discovers and opens the newest monthly precipitation and
+temperature assets. A failure fails the relevant job and creates or updates its
+source-specific issue. A live failure is an investigation signal; it must not
+automatically retire or downgrade the source.
 
 Before changing a source to `stable`, also provide the ownership, source documentation,
 mocked provider tests, fixture decode tests, and explicit live smoke-test policy required

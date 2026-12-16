@@ -77,6 +77,13 @@
   delete tests merely to make a change pass.
 - Tests must be included in pull-request CI. Provider mocks and synthetic local fixtures
   run in normal CI; real provider smoke tests run only on a schedule or manual dispatch.
+- Live source tests have one narrow contract: discover current provider availability for
+  every product, variable, qualifier, publication stream, or other provider asset family
+  used by the downloader, then verify that the latest advertised assets are reachable
+  and retain the expected external format or schema. Retrieve only the minimum content
+  needed for those checks. Test decoding details, transformations, aggregation, spatial
+  selection, missing-data behavior, retries, events, cleanup, item identity, and
+  persistence offline with mocked transports and small synthetic or recorded fixtures.
 - Do not run live provider tests as part of routine implementation verification. They
   are comparatively expensive health checks for provider reachability and live format
   compatibility, not code-regression tests. Run them only when the task explicitly
@@ -93,6 +100,9 @@
 - Every stable source should test option validation, request construction, temporal and
   spatial selection, missing-data behaviour, retries, decoding, nodata/scaling,
   normalisation, metadata, and d3tools persistence where applicable.
+- Cover those behavioral contracts offline. Do not duplicate the downloader's full
+  processing workflow in live tests or rely on historical remote assets as regression
+  fixtures.
 - Use small synthetic fixtures for GeoTIFF, NetCDF, GRIB, HDF, and tabular formats. Do not
   commit large provider downloads or credentialed responses.
 - Treat JSON examples as executable test fixtures. Stable examples must be constructed

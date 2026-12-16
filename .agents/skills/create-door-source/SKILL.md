@@ -23,7 +23,9 @@ evidence cannot establish; do not invent provider behavior.
 - Identity qualifiers and operational retrieval options.
 - Authentication, endpoints, formats, and required project extra.
 - Missing-data signals, failure modes, and expected provenance.
-- How to discover the newest timestep for every selectable stream.
+- How to discover the newest timestep and asset for every selectable provider stream,
+  including each product, variable, qualifier, publication state, and provider format
+  family used by the downloader.
 - Whether compatibility configuration translation is required.
 
 Separate confirmed facts from decisions awaiting the user. Refer to credential
@@ -52,9 +54,15 @@ configuration names and never embed secrets or private endpoint values.
 
 Add focused tests for capabilities and defaults, registration, successful item
 identity and metadata, events, error translation, availability discovery, and
-resource cleanup as applicable. Mock provider boundaries; keep live tests separately
-marked. Before declaring a source stable, update the end-to-end release gate and add
-the required end-to-end workflow and live availability health tests.
+resource cleanup as applicable. Mock provider boundaries for all behavioral tests and
+use small synthetic or recorded fixtures for decoding and normalization. Keep live tests
+separately marked and narrowly limited to discovering current availability for every
+provider stream used by the source, opening the latest advertised assets, and checking
+their expected external format or schema. Live tests must not duplicate transformation,
+aggregation, spatial selection, missing-data, retry, event, cleanup, identity, or
+persistence tests. Before declaring a source stable, update the end-to-end release gate
+and add the required offline end-to-end workflow and live availability/format health
+tests.
 
 Use the Python environment configured for the checked-out project and follow any
 repository-local contributor or agent instructions. Invoke Python tooling through that
