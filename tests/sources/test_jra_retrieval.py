@@ -1,6 +1,7 @@
 """Mocked retrieval and availability tests for JRA-3Q."""
 
 import datetime as dt
+import warnings
 
 import numpy as np
 import pytest
@@ -145,15 +146,60 @@ def test_missing_month_emits_one_absence_per_requested_timestep(monkeypatch):
     }
 
 
-def test_monthly_url_matches_legacy_provider_shape():
-    url = jra._monthly_url(jra._VARIABLES["precipitation"], Month(2024, 2))
+@pytest.mark.parametrize(
+    ("variable", "dataset", "filename"),
+    [
+        (
+            "precipitation",
+            "fcst_phy2m",
+            "jra3q.fcst_phy2m.0_1_52.tprate1have-sfc-fc-gauss."
+            "2024020100_2024022923.nc",
+        ),
+        (
+            "temperature",
+            "fcst_surf",
+            "jra3q.fcst_surf.0_0_0.tmp2m-hgt-fc-gauss."
+            "2024020100_2024022923.nc",
+        ),
+    ],
+)
+def test_monthly_urls_separate_catalog_and_advertised_access_paths(
+    variable, dataset, filename
+):
+    specification = jra._VARIABLES[variable]
+    month = Month(2024, 2)
 
-    assert url == (
-        "dap2://tds.gdex.ucar.edu/thredds/dodsC/files/g/d640000/"
-        "fcst_phy2m/202402/"
-        "jra3q.fcst_phy2m.0_1_52.tprate1have-sfc-fc-gauss."
-        "2024020100_2024022923.nc"
+    assert jra._monthly_catalog_url(specification, month) == (
+        "https://tds.gdex.ucar.edu/thredds/catalog/files/g/d640000/"
+        f"{dataset}/202402/catalog.xml"
     )
+    assert jra._monthly_url(specification, month) == (
+        "https://tds.gdex.ucar.edu/thredds/dodsC/files/d640000/"
+        f"{dataset}/202402/{filename}"
+    )
+
+
+def test_open_month_suppresses_only_pydap_protocol_warning(monkeypatch):
+    expected = xr.Dataset()
+
+    def open_with_warnings(*args, **kwargs):
+        warnings.warn_explicit(
+            "PyDAP was unable to determine the DAP protocol defaulting to DAP2.",
+            UserWarning,
+            "dap.py",
+            1,
+            module="pydap.handlers.dap",
+        )
+        warnings.warn("another warning", UserWarning)
+        return expected
+
+    monkeypatch.setattr(jra, "open_netcdf", open_with_warnings)
+
+    with pytest.warns(UserWarning, match="another warning") as recorded:
+        result = jra._open_month_dataset("https://provider.example/data.nc")
+
+    assert result is expected
+    assert len(recorded) == 1
 
 
 class _Response:

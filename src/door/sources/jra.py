@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import warnings
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from contextlib import closing
@@ -36,6 +37,8 @@ from door.utils.io import open_netcdf
 
 _THREDDS_HOST = "tds.gdex.ucar.edu"
 _THREDDS_ROOT = f"https://{_THREDDS_HOST}/thredds"
+_CATALOG_DATASET_ROOT = "files/g/d640000"
+_ACCESS_DATASET_ROOT = "files/d640000"
 _PRODUCT = "jra-3q"
 _GRID_CODE = "gauss"
 _RESOLUTION = 0.375
@@ -311,20 +314,35 @@ def _monthly_url(variable: _Variable, month: Month) -> str:
         f"{_GRID_CODE}.{start:%Y%m%d}00_{end:%Y%m%d}{variable.end_hour:02d}.nc"
     )
     return (
-        f"dap2://{_THREDDS_HOST}/thredds/dodsC/files/g/d640000/{variable.dataset}/"
+        f"{_THREDDS_ROOT}/dodsC/{_ACCESS_DATASET_ROOT}/{variable.dataset}/"
         f"{start:%Y%m}/{filename}"
     )
 
 
 def _catalog_url(dataset: str) -> str:
     """Build the THREDDS catalog URL for one provider dataset stream."""
-    return f"{_THREDDS_ROOT}/catalog/files/g/d640000/{dataset}/catalog.html"
+    return f"{_THREDDS_ROOT}/catalog/{_CATALOG_DATASET_ROOT}/{dataset}/catalog.html"
+
+
+def _monthly_catalog_url(variable: _Variable, month: Month) -> str:
+    """Build the THREDDS XML catalog URL containing one monthly asset."""
+    return (
+        f"{_THREDDS_ROOT}/catalog/{_CATALOG_DATASET_ROOT}/{variable.dataset}/"
+        f"{month.start:%Y%m}/catalog.xml"
+    )
 
 
 def _open_month_dataset(url: str) -> xr.Dataset:
     """Open one remote monthly dataset and translate provider failures."""
     try:
-        return open_netcdf(url, engine="pydap", source_name="JRA-3Q")
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message="PyDAP was unable to determine the DAP protocol.*",
+                category=UserWarning,
+                module=r"pydap\.handlers\.dap",
+            )
+            return open_netcdf(url, engine="pydap", source_name="JRA-3Q")
     except ModuleNotFoundError as error:
         raise ModuleNotFoundError(
             "JRA requires the optional NetCDF dependencies; install "
