@@ -7,7 +7,7 @@ from types import MappingProxyType
 from typing import Any
 
 from d3tools.spatial import BoundingBox
-from d3tools.timestepping import TimeRange, find_unit_of_time
+from d3tools.timestepping import find_unit_of_time
 
 from ._values import freeze_value
 from .errors import (
@@ -138,7 +138,6 @@ class TemporalCapabilities:
         aggregations: Variables mapped to supported temporal aggregation methods.
         default_aggregations: Variables mapped to the aggregation method selected when
             a request omits one.
-        coverage: Optional known static temporal coverage.
 
     Raises:
         ConfigurationError: If values are malformed or the default is unsupported.
@@ -148,7 +147,6 @@ class TemporalCapabilities:
     default_frequency: str | None = None
     aggregations: Mapping[str, Sequence[str]] = field(default_factory=dict)
     default_aggregations: Mapping[str, str] = field(default_factory=dict)
-    coverage: TimeRange | None = None
 
     def __post_init__(self) -> None:
         """Normalize temporal capability values into immutable collections."""
@@ -215,20 +213,6 @@ class TemporalCapabilities:
             "default_aggregations",
             MappingProxyType(default_aggregations),
         )
-        if self.coverage is not None:
-            if not isinstance(self.coverage, TimeRange):
-                raise ConfigurationError(
-                    "'coverage' must be a d3tools TimeRange or None"
-                )
-            if self.coverage.start > self.coverage.end:
-                raise ConfigurationError("'coverage' start must not be after its end")
-            object.__setattr__(
-                self,
-                "coverage",
-                TimeRange(self.coverage.start, self.coverage.end),
-            )
-
-
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SpatialCapabilities:
     """Declare spatial coverage and output selection supported by a product.

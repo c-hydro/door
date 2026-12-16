@@ -96,15 +96,6 @@ class TestTemporalCapabilities:
                 default_aggregations={"rain": "mean"},
             )
 
-    def test_copies_temporal_coverage(self):
-        coverage = TimeRange(dt.datetime(2020, 1, 1), dt.datetime(2020, 12, 31))
-
-        temporal = TemporalCapabilities(frequencies=("daily",), coverage=coverage)
-
-        assert temporal.coverage.start == dt.datetime(2020, 1, 1)
-        assert temporal.coverage.end == dt.datetime(2020, 12, 31)
-        assert temporal.coverage is not coverage
-
     @pytest.mark.parametrize("frequencies", [("daily", "DAILY"), "daily"])
     def test_rejects_invalid_frequencies(self, frequencies):
         with pytest.raises(ConfigurationError, match="frequencies"):
