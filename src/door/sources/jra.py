@@ -67,10 +67,10 @@ _VARIABLES = {
         scale=3600.0,
     ),
     "temperature": _Variable(
-        dataset="anl_surf",
+        dataset="fcst_surf",
         code="0_0_0",
-        provider_name="tmp2m-hgt-an",
-        end_hour=18,
+        provider_name="tmp2m-hgt-fc",
+        end_hour=23,
         offset=-273.15,
     ),
 }
