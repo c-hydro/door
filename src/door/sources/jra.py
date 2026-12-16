@@ -9,7 +9,6 @@ from contextlib import closing
 from dataclasses import dataclass
 from typing import Any
 
-import requests
 import xarray as xr
 from d3tools.spatial import BoundingBox, crop_to_bb
 from d3tools.timestepping import Day, Dekad, Month, TimeStep
@@ -33,8 +32,10 @@ from door.core import (
     TransportError,
 )
 from door.utils import HTTPTransport
+from door.utils.io import open_netcdf
 
-_THREDDS_ROOT = "https://tds.gdex.ucar.edu/thredds"
+_THREDDS_HOST = "tds.gdex.ucar.edu"
+_THREDDS_ROOT = f"https://{_THREDDS_HOST}/thredds"
 _PRODUCT = "jra-3q"
 _GRID_CODE = "gauss"
 _RESOLUTION = 0.375
@@ -310,7 +311,7 @@ def _monthly_url(variable: _Variable, month: Month) -> str:
         f"{_GRID_CODE}.{start:%Y%m%d}00_{end:%Y%m%d}{variable.end_hour:02d}.nc"
     )
     return (
-        f"{_THREDDS_ROOT}/dodsC/files/g/d640000/{variable.dataset}/"
+        f"dap2://{_THREDDS_HOST}/thredds/dodsC/files/g/d640000/{variable.dataset}/"
         f"{start:%Y%m}/{filename}"
     )
 
@@ -323,20 +324,12 @@ def _catalog_url(dataset: str) -> str:
 def _open_month_dataset(url: str) -> xr.Dataset:
     """Open one remote monthly dataset and translate provider failures."""
     try:
-        return xr.open_dataset(url, engine="pydap")
+        return open_netcdf(url, engine="pydap", source_name="JRA-3Q")
     except ModuleNotFoundError as error:
         raise ModuleNotFoundError(
             "JRA requires the optional NetCDF dependencies; install "
             "with 'pip install cima-door[netcdf]'"
         ) from error
-    except requests.HTTPError as error:
-        if error.response is not None and error.response.status_code == 404:
-            raise AssetNotPublished(f"JRA-3Q asset is not published: {url}") from error
-        raise TransportError(f"Unable to access JRA-3Q asset: {url}") from error
-    except (requests.RequestException, OSError) as error:
-        raise TransportError(f"Unable to access JRA-3Q asset: {url}") from error
-    except Exception as error:
-        raise DecodeError(f"Unable to decode JRA-3Q asset: {url}") from error
 
 
 def _normalized_month_data(

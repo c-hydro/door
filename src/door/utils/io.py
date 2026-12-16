@@ -5,6 +5,7 @@ import os
 import shutil
 from pathlib import Path
 
+import requests
 import xarray as xr
 from d3tools.parse.parse_utils import format_dict
 from d3tools.spatial import BoundingBox, crop_to_bb
@@ -25,6 +26,59 @@ from door.utils import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def open_netcdf(
+    source: str | Path,
+    *,
+    engine: str | None = None,
+    source_name: str | None = None,
+    **kwargs,
+) -> xr.Dataset:
+    """Open a local or remote NetCDF dataset with shared error translation.
+
+    The returned dataset retains its underlying file or network resources. Callers
+    must close it, normally by using it as a context manager or with
+    :func:`contextlib.closing`.
+
+    Args:
+        source: Local path or remote dataset URL.
+        engine: Optional xarray backend engine.
+        source_name: Optional provider name included in error messages.
+        **kwargs: Additional keyword arguments forwarded to
+            `xarray.open_dataset()`.
+
+    Returns:
+        An open, caller-owned xarray dataset.
+
+    Raises:
+        AssetNotPublished: If a remote provider reports that the asset is absent.
+        TransportError: If the asset cannot be reached or read.
+        DecodeError: If xarray or its backend cannot decode the asset.
+        ModuleNotFoundError: If the selected backend dependency is not installed.
+    """
+    source_label = f"{source_name} " if source_name is not None else ""
+    source_value = str(source)
+    try:
+        return xr.open_dataset(source_value, engine=engine, **kwargs)
+    except ModuleNotFoundError:
+        raise
+    except requests.HTTPError as error:
+        if error.response is not None and error.response.status_code == 404:
+            raise AssetNotPublished(
+                f"{source_label}asset is not published: {source_value}"
+            ) from error
+        raise TransportError(
+            f"unable to access {source_label}asset: {source_value}"
+        ) from error
+    except (requests.RequestException, OSError) as error:
+        raise TransportError(
+            f"unable to access {source_label}asset: {source_value}"
+        ) from error
+    except Exception as error:
+        raise DecodeError(
+            f"unable to decode {source_label}asset: {source_value}"
+        ) from error
 
 
 def open_raster(

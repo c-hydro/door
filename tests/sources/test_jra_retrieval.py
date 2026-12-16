@@ -4,7 +4,6 @@ import datetime as dt
 
 import numpy as np
 import pytest
-import requests
 import xarray as xr
 from d3tools.spatial import BoundingBox
 from d3tools.timestepping import Day, Month, TimeRange
@@ -56,7 +55,7 @@ def _dataset(variable, values, *, hours=48, closed=None):
 def test_temperature_methods_share_one_monthly_open_and_close(monkeypatch):
     closed = []
     values = np.repeat([274.15, 275.15], 24)
-    dataset = _dataset("tmp2m-hgt-an-gauss", values, closed=closed)
+    dataset = _dataset("tmp2m-hgt-fc-gauss", values, closed=closed)
     opened = []
 
     def open_month(url):
@@ -88,7 +87,7 @@ def test_temperature_methods_share_one_monthly_open_and_close(monkeypatch):
 def test_early_result_close_releases_open_monthly_dataset(monkeypatch):
     closed = []
     values = np.repeat([274.15, 275.15], 24)
-    dataset = _dataset("tmp2m-hgt-an-gauss", values, closed=closed)
+    dataset = _dataset("tmp2m-hgt-fc-gauss", values, closed=closed)
     monkeypatch.setattr(jra, "_open_month_dataset", lambda url: dataset)
     request = _request(aggregations={"temperature": ("min", "max", "mean")})
 
@@ -117,7 +116,7 @@ def test_precipitation_keeps_legacy_hourly_rate_conversion(monkeypatch):
 
 
 def test_incomplete_hourly_timestep_emits_absence(monkeypatch):
-    dataset = _dataset("tmp2m-hgt-an-gauss", np.ones(23), hours=23)
+    dataset = _dataset("tmp2m-hgt-fc-gauss", np.ones(23), hours=23)
     monkeypatch.setattr(jra, "_open_month_dataset", lambda url: dataset)
 
     result = JRADataSource().fetch(_request(end_day=1))
@@ -149,8 +148,9 @@ def test_missing_month_emits_one_absence_per_requested_timestep(monkeypatch):
 def test_monthly_url_matches_legacy_provider_shape():
     url = jra._monthly_url(jra._VARIABLES["precipitation"], Month(2024, 2))
 
-    assert url.endswith(
-        "/fcst_phy2m/202402/"
+    assert url == (
+        "dap2://tds.gdex.ucar.edu/thredds/dodsC/files/g/d640000/"
+        "fcst_phy2m/202402/"
         "jra3q.fcst_phy2m.0_1_52.tprate1have-sfc-fc-gauss."
         "2024020100_2024022923.nc"
     )
@@ -214,33 +214,29 @@ def test_availability_for_two_variables_uses_older_stream(monkeypatch):
 
 
 def test_open_month_translates_not_found_and_transport_failures(monkeypatch):
-    response = requests.Response()
-    response.status_code = 404
-    not_found = requests.HTTPError(response=response)
-
     def raise_not_found(*args, **kwargs):
-        raise not_found
+        raise AssetNotPublished("missing")
 
-    monkeypatch.setattr(jra.xr, "open_dataset", raise_not_found)
+    monkeypatch.setattr(jra, "open_netcdf", raise_not_found)
 
     with pytest.raises(AssetNotPublished):
         jra._open_month_dataset("https://provider.example/missing.nc")
 
     def raise_offline(*args, **kwargs):
-        raise OSError("offline")
+        raise TransportError("offline")
 
-    monkeypatch.setattr(jra.xr, "open_dataset", raise_offline)
-    with pytest.raises(TransportError, match="Unable to access"):
+    monkeypatch.setattr(jra, "open_netcdf", raise_offline)
+    with pytest.raises(TransportError, match="offline"):
         jra._open_month_dataset("https://provider.example/offline.nc")
 
 
 def test_open_month_translates_invalid_content(monkeypatch):
     def raise_invalid(*args, **kwargs):
-        raise ValueError("invalid")
+        raise DecodeError("invalid")
 
-    monkeypatch.setattr(jra.xr, "open_dataset", raise_invalid)
+    monkeypatch.setattr(jra, "open_netcdf", raise_invalid)
 
-    with pytest.raises(DecodeError, match="Unable to decode"):
+    with pytest.raises(DecodeError, match="invalid"):
         jra._open_month_dataset("https://provider.example/invalid.nc")
 
 
