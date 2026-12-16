@@ -136,6 +136,8 @@ class TemporalCapabilities:
             aliases are canonicalized; ``None`` requires an explicit selection when
             multiple frequencies are supported.
         aggregations: Variables mapped to supported temporal aggregation methods.
+        default_aggregations: Variables mapped to the aggregation method selected when
+            a request omits one.
         coverage: Optional known static temporal coverage.
 
     Raises:
@@ -145,6 +147,7 @@ class TemporalCapabilities:
     frequencies: Sequence[str]
     default_frequency: str | None = None
     aggregations: Mapping[str, Sequence[str]] = field(default_factory=dict)
+    default_aggregations: Mapping[str, str] = field(default_factory=dict)
     coverage: TimeRange | None = None
 
     def __post_init__(self) -> None:
@@ -193,6 +196,25 @@ class TemporalCapabilities:
                 f"aggregations.{variable}",
             )
         object.__setattr__(self, "aggregations", MappingProxyType(aggregations))
+        if not isinstance(self.default_aggregations, Mapping):
+            raise ConfigurationError("'default_aggregations' must be a mapping")
+        default_aggregations = {}
+        for variable, method in self.default_aggregations.items():
+            variable = _configuration_name(variable, "default aggregation variable")
+            method = _configuration_name(
+                method,
+                f"default_aggregations.{variable}",
+            )
+            if method not in aggregations.get(variable, ()):
+                raise ConfigurationError(
+                    f"default aggregation for '{variable}' must be supported"
+                )
+            default_aggregations[variable] = method
+        object.__setattr__(
+            self,
+            "default_aggregations",
+            MappingProxyType(default_aggregations),
+        )
         if self.coverage is not None:
             if not isinstance(self.coverage, TimeRange):
                 raise ConfigurationError(
@@ -519,7 +541,7 @@ class SourceCapabilities:
 
         Returns:
             The original request when no defaults are needed, otherwise a new request
-            containing declared option and temporal-frequency defaults.
+            containing declared option, temporal-frequency, and aggregation defaults.
 
         Raises:
             RequestValidationError: If product, variable, qualifier, or required
@@ -531,16 +553,23 @@ class SourceCapabilities:
         temporal_frequency = request.temporal_frequency
         if temporal_frequency is None:
             temporal_frequency = product.temporal.default_frequency
+        aggregations = dict(request.aggregations)
+        for variable in request.variables:
+            default_aggregation = product.temporal.default_aggregations.get(variable)
+            if default_aggregation is not None:
+                aggregations.setdefault(variable, default_aggregation)
         options = {option.name: option.default for option in self.options}
         options.update(request.options)
         if (
             temporal_frequency == request.temporal_frequency
+            and aggregations == request.aggregations
             and options == request.options
         ):
             return request
         return replace(
             request,
             temporal_frequency=temporal_frequency,
+            aggregations=aggregations,
             options=options,
         )
 

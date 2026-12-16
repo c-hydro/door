@@ -69,11 +69,13 @@ class TestTemporalCapabilities:
             frequencies=("hourly", "daily"),
             default_frequency="daily",
             aggregations={"rain": ["sum"]},
+            default_aggregations={"rain": "sum"},
         )
 
         assert temporal.frequencies == ("h", "d")
         assert temporal.default_frequency == "d"
         assert temporal.aggregations == {"rain": ("sum",)}
+        assert temporal.default_aggregations == {"rain": "sum"}
 
     def test_rejects_equivalent_frequency_aliases(self):
         with pytest.raises(ConfigurationError, match="equivalent"):
@@ -84,6 +86,14 @@ class TestTemporalCapabilities:
             TemporalCapabilities(
                 frequencies=("daily",),
                 default_frequency="monthly",
+            )
+
+    def test_default_aggregation_must_be_supported(self):
+        with pytest.raises(ConfigurationError, match="default aggregation"):
+            TemporalCapabilities(
+                frequencies=("daily",),
+                aggregations={"rain": ("sum",)},
+                default_aggregations={"rain": "mean"},
             )
 
     def test_copies_temporal_coverage(self):
@@ -254,6 +264,34 @@ class TestSourceCapabilities:
         )
 
         assert resolved.temporal_frequency == "d"
+
+    def test_resolves_default_aggregations_and_preserves_overrides(self):
+        product = _product(
+            temporal=TemporalCapabilities(
+                frequencies=("daily",),
+                aggregations={"rain": ("sum", "mean"), "temperature": ("mean",)},
+                default_aggregations={"rain": "sum", "temperature": "mean"},
+            )
+        )
+        capabilities = SourceCapabilities(
+            source="synthetic",
+            status=SupportStatus.EXPERIMENTAL,
+            time_model=TimeModel.MONITORING,
+            products=(product,),
+        )
+
+        defaulted = capabilities.resolve_request(
+            _request(qualifiers={"version": "v1"})
+        )
+        overridden = capabilities.resolve_request(
+            _request(
+                aggregations={"rain": "mean"},
+                qualifiers={"version": "v1"},
+            )
+        )
+
+        assert defaulted.aggregations == {"rain": "sum"}
+        assert overridden.aggregations == {"rain": "mean"}
 
     def test_rejects_unknown_explicit_product(self):
         capabilities = SourceCapabilities(
