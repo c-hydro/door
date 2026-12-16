@@ -60,7 +60,7 @@ class CHIRPSDataSource(DataSource):
     capabilities = SourceCapabilities(
         source="CHIRPS",
         status=SupportStatus.EXPERIMENTAL,
-        time_models=(TimeModel.MONITORING,),
+        time_model=TimeModel.MONITORING,
         credential_mechanisms=(CredentialMechanism.NONE,),
         optional_dependency_group="raster",
         options=(

@@ -380,7 +380,7 @@ class SourceCapabilities:
     Attributes:
         source: Canonical public source key.
         status: Maintenance and release status.
-        time_models: Monitoring and/or forecast identity models.
+        time_model: Monitoring or forecast identity model.
         products: Static product capability records.
         options: Operational options accepted by this source.
         aliases: Case-insensitive public compatibility aliases.
@@ -394,7 +394,7 @@ class SourceCapabilities:
 
     source: str
     status: SupportStatus
-    time_models: Sequence[TimeModel]
+    time_model: TimeModel
     products: Sequence[ProductCapabilities]
     options: Sequence[OptionCapability] = ()
     aliases: Sequence[str] = ()
@@ -408,16 +408,8 @@ class SourceCapabilities:
         object.__setattr__(self, "source", _configuration_name(self.source, "source"))
         if not isinstance(self.status, SupportStatus):
             raise ConfigurationError("'status' must be a SupportStatus")
-        object.__setattr__(
-            self,
-            "time_models",
-            _unique_typed_values(
-                self.time_models,
-                TimeModel,
-                "time_models",
-                key=lambda value: value.value,
-            ),
-        )
+        if not isinstance(self.time_model, TimeModel):
+            raise ConfigurationError("'time_model' must be a TimeModel")
         products = _unique_typed_values(
             self.products,
             ProductCapabilities,

@@ -188,12 +188,8 @@ class DataSource(ABC):
     ) -> Iterable[DataItem[Any]]:
         """Convert source payload outputs into validated data items."""
         capabilities = self.source_capabilities()
-        if len(capabilities.time_models) != 1:
-            raise ConfigurationError(
-                f"{type(self).__name__} must declare exactly one time model"
-            )
         product = capabilities.validate_request(request)
-        time_model = capabilities.time_models[0]
+        time_model = capabilities.time_model
         if time_model is TimeModel.MONITORING:
             identity_type = MonitoringIdentity
             item_type = MonitoringDataItem

@@ -26,7 +26,7 @@ class _AvailableSource(DataSource):
     capabilities = SourceCapabilities(
         source="SYNTHETIC",
         status=SupportStatus.EXPERIMENTAL,
-        time_models=(TimeModel.MONITORING,),
+        time_model=TimeModel.MONITORING,
         options=(OptionCapability(name="get_prelim", value_type=bool, default=True),),
         products=(
             ProductCapabilities(

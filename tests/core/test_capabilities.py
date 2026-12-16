@@ -218,11 +218,20 @@ class TestProductCapabilities:
 class TestSourceCapabilities:
     """Test source-level product selection."""
 
+    def test_requires_one_time_model(self):
+        with pytest.raises(ConfigurationError, match="time_model"):
+            SourceCapabilities(
+                source="synthetic",
+                status=SupportStatus.EXPERIMENTAL,
+                time_model=(TimeModel.MONITORING,),
+                products=(_product(),),
+            )
+
     def test_selects_default_product(self):
         capabilities = SourceCapabilities(
             source="synthetic",
             status=SupportStatus.EXPERIMENTAL,
-            time_models=(TimeModel.MONITORING,),
+            time_model=TimeModel.MONITORING,
             products=(_product(),),
         )
 
@@ -236,7 +245,7 @@ class TestSourceCapabilities:
         capabilities = SourceCapabilities(
             source="synthetic",
             status=SupportStatus.EXPERIMENTAL,
-            time_models=(TimeModel.MONITORING,),
+            time_model=TimeModel.MONITORING,
             products=(_product(),),
         )
 
@@ -250,7 +259,7 @@ class TestSourceCapabilities:
         capabilities = SourceCapabilities(
             source="synthetic",
             status=SupportStatus.EXPERIMENTAL,
-            time_models=(TimeModel.MONITORING,),
+            time_model=TimeModel.MONITORING,
             products=(_product(),),
         )
 
@@ -263,7 +272,7 @@ class TestSourceCapabilities:
         capabilities = SourceCapabilities(
             source="synthetic",
             status=SupportStatus.EXPERIMENTAL,
-            time_models=(TimeModel.MONITORING,),
+            time_model=TimeModel.MONITORING,
             products=(_product(),),
             options=(
                 OptionCapability(name="enabled", value_type=bool, default=True),
@@ -289,7 +298,7 @@ class TestSourceCapabilities:
         capabilities = SourceCapabilities(
             source="synthetic",
             status=SupportStatus.EXPERIMENTAL,
-            time_models=(TimeModel.MONITORING,),
+            time_model=TimeModel.MONITORING,
             products=(_product(),),
             options=(
                 OptionCapability(name="enabled", value_type=bool, default=True),

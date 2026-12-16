@@ -18,7 +18,7 @@ class _SyntheticSource(DataSource):
         source="SYNTHETIC",
         aliases=("synthetic-alias",),
         status=SupportStatus.EXPERIMENTAL,
-        time_models=(TimeModel.MONITORING,),
+        time_model=TimeModel.MONITORING,
         products=(
             ProductCapabilities(
                 name=None,

@@ -31,7 +31,7 @@ _MONITORING_CAPABILITIES = SourceCapabilities(
     source="synthetic-monitoring",
     aliases=("synthetic",),
     status=SupportStatus.EXPERIMENTAL,
-    time_models=(TimeModel.MONITORING,),
+    time_model=TimeModel.MONITORING,
     products=(
         ProductCapabilities(
             name="analysis",
@@ -51,7 +51,7 @@ _MONITORING_CAPABILITIES = SourceCapabilities(
 _FORECAST_CAPABILITIES = SourceCapabilities(
     source="synthetic-forecast",
     status=SupportStatus.EXPERIMENTAL,
-    time_models=(TimeModel.FORECAST,),
+    time_model=TimeModel.FORECAST,
     products=(
         ProductCapabilities(
             name="run",

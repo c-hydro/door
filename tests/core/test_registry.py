@@ -19,7 +19,7 @@ def _capabilities(source="SYNTHETIC", aliases=("synthetic-alias",)):
         source=source,
         aliases=aliases,
         status=SupportStatus.EXPERIMENTAL,
-        time_models=(TimeModel.MONITORING,),
+        time_model=TimeModel.MONITORING,
         products=(
             ProductCapabilities(
                 name=None,

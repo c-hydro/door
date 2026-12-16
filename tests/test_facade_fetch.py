@@ -25,7 +25,7 @@ class _RecordingSource(DataSource):
     capabilities = SourceCapabilities(
         source="SYNTHETIC",
         status=SupportStatus.EXPERIMENTAL,
-        time_models=(TimeModel.MONITORING,),
+        time_model=TimeModel.MONITORING,
         options=(OptionCapability(name="timeout", value_type=int, default=30),),
         products=(
             ProductCapabilities(

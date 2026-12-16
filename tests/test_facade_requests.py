@@ -25,7 +25,7 @@ class _SyntheticSource(DataSource):
     capabilities = SourceCapabilities(
         source="SYNTHETIC",
         status=SupportStatus.EXPERIMENTAL,
-        time_models=(TimeModel.MONITORING,),
+        time_model=TimeModel.MONITORING,
         products=(
             ProductCapabilities(
                 name="analysis",
