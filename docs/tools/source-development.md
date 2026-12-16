@@ -159,6 +159,18 @@ for the complete request. Remote COGs are read directly; TIFFs are downloaded in
 item-scoped temporary directory beneath the result workspace and removed after loading.
 All outputs replace provider nodata `-9999` with `NaN`.
 
+## What JRA establishes
+
+JRA-3Q demonstrates provider retrieval units that are broader than output items. The
+source groups aligned daily, dekadal, or monthly timesteps by month, opens each selected
+variable's monthly OPeNDAP dataset once, and derives all requested aggregations before
+closing it. Multi-method requests therefore do not repeat provider retrieval.
+
+Request aggregation values are normalized to ordered tuples. Each yielded item must
+still identify one concrete aggregation per contained variable so destination mapping
+remains unambiguous. The core rejects a source output that inherits an unresolved
+multi-method request identity.
+
 ## Migrate a legacy source
 
 Migration is an implementation replacement, not a subclass refactor. Keep the legacy

@@ -52,9 +52,6 @@ _SOURCE_SPECS = {
     "JAXA": _SourceSpec(
         "door.legacy_sources.jaxa.gsmap_downloader", "GSMAPDownloader", "raster"
     ),
-    "JRA": _SourceSpec(
-        "door.legacy_sources.jra.jra_downloader", "JRADownloader", "netcdf"
-    ),
     "LSA-SAF": _SourceSpec(
         "door.legacy_sources.lsa_saf.lsasaf_downloader", "LSASAFDownloader", "netcdf"
     ),

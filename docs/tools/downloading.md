@@ -71,12 +71,16 @@ their facade defaults. Aggregation, qualifier, and operational-option
 mappings merge by key, with call values taking precedence. Inputs are copied, and
 neither successful nor failed calls mutate retained defaults.
 
+An aggregation value may be one method or an ordered sequence. Multiple methods remain
+one provider request; the source may reuse a downloaded asset and yields one item with
+one concrete aggregation identity for each method:
+
 ```python
 request = downloader.build_request(
     time_range,
     space_bounds=[0, 40, 20, 50],
     temporal_frequency="daily",
-    aggregations={"precipitation": "sum"},
+    aggregations={"temperature": ("min", "max", "mean")},
     qualifiers={"version": "v2"},
     options={"timeout": 60},
 )
@@ -85,6 +89,41 @@ request = downloader.build_request(
 `DownloadRequest` does not contain a source selector or destination. Source routing is
 already complete when the request is built, while source provenance is carried by every
 returned item identity.
+
+## JRA-3Q
+
+JRA is registered on the composed path under source `JRA` and product `jra-3q`. It is
+experimental and exposes precipitation and temperature on the fixed 0.375-degree
+global grid, with daily, dekadal, and monthly outputs. Precipitation supports `sum`;
+temperature supports `mean`, `min`, and `max`. The default output is monthly, with
+precipitation sum and temperature mean.
+
+The public NCAR GDEX OPeNDAP endpoint stores one file per month and variable. DOOR opens
+that file once, crops and loads the requested region, and derives every requested
+timestep and aggregation before closing it. An output is absent when its complete set
+of hourly samples is unavailable. Published assets are treated as final.
+
+The legacy `options` form remains accepted through `DOORDownloader.from_options()`:
+
+```python
+downloader = DOORDownloader.from_options(
+    {
+        "source": "JRA",
+        "product": "jra-3q",
+        "bounds": [8, 38.5, 10, 41.5],
+        "options": {
+            "freq": "d",
+            "variables": ["precipitation", "temperature"],
+            "agg_method": ["sum", ["min", "max", "mean"]],
+            "resolution": 0.375,
+        },
+    }
+)
+```
+
+Availability discovery reads the THREDDS catalog for each selected variable and uses
+the newest complete month common to all selected streams. No credentials are required
+for the current public endpoint.
 
 ## Legacy compatibility
 
