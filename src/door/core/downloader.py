@@ -89,6 +89,7 @@ class DOORDownloader:
         self._request_defaults = {
             "product": product,
             "variables": self._copy_option_value(variables),
+            "bounds": None,
             "temporal_frequency": temporal_frequency,
             "aggregations": self._copy_option_value(aggregations or {}),
             "qualifiers": self._copy_option_value(qualifiers or {}),
@@ -190,7 +191,9 @@ class DOORDownloader:
                 `None` to retain existing bounds.
         """
         if bounds is not None:
-            self.bounds = self._coerce_bounds(bounds)
+            resolved = self._coerce_bounds(bounds)
+            self.bounds = resolved
+            self._request_defaults["bounds"] = resolved
 
     def set_destination(self, destination: Dataset | Mapping | str | None) -> None:
         """Set the retained d3tools destination from one supported value.
@@ -259,7 +262,7 @@ class DOORDownloader:
         """
         normalized_time = self._normalize_time_range(time_range)
         bounds = (
-            getattr(self, "bounds", None)
+            self._request_defaults["bounds"]
             if space_bounds is None
             else self._coerce_bounds(space_bounds)
         )
@@ -415,11 +418,14 @@ class DOORDownloader:
             ProviderError: If live provider availability discovery fails.
         """
         source = self._resolve_data_source()
-        last_ts_input = source.get_last_published_ts()
-        availability_range = ts.TimeRange(last_ts_input.start, last_ts_input.end)
-        request = source.source_capabilities().resolve_request(
-            self.build_request(availability_range)
+        reference_time = dt.datetime.now()
+        default_request = self.build_request(
+            ts.TimeRange(reference_time, reference_time)
         )
+        resolved_request = source.resolve_request(default_request)
+        last_ts_input = source.get_last_published_ts(resolved_request)
+        availability_range = ts.TimeRange(last_ts_input.start, last_ts_input.end)
+        request = source.resolve_request(self.build_request(availability_range))
         if not hasattr(self, "destination"):
             raise ValueError("No destination specified")
         outputs = [

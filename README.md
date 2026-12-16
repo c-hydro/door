@@ -63,7 +63,9 @@ provides it instead of failing during `import door`.
 See [Python downloading](docs/tools/downloading.md) for facade construction, standalone
 streaming, and persistence. See
 [d3tools workflow downloads](docs/workflow_orchestration/downloads.md) for the existing
-JSON section shape.
+JSON section shape. Maintainers should use
+[Develop and migrate data sources](docs/tools/source-development.md) for the source
+extension contract and required test gates.
 
 ## Status and compatibility
 

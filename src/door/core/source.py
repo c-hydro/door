@@ -74,13 +74,28 @@ class DataSource(ABC):
             Provider work is lazy. Provider and content failures are raised later when
             the returned result is entered and iterated.
         """
-        capabilities = self.source_capabilities()
+        request = self.resolve_request(request)
 
+        return DownloadResult(lambda context: self._build_items(request, context))
+
+    def resolve_request(self, request: DownloadRequest) -> DownloadRequest:
+        """Materialize source defaults and validate a request.
+
+        Args:
+            request: Request built from caller or downloader defaults.
+
+        Returns:
+            Request after capability defaults and source-specific resolution.
+
+        Raises:
+            RequestValidationError: If request selectors are invalid.
+            UnsupportedSelectionError: If the requested output is unsupported.
+        """
+        capabilities = self.source_capabilities()
         request = capabilities.resolve_request(request)
         request = self._resolve_request(request)
         capabilities.validate_request(request)
-
-        return DownloadResult(lambda context: self._build_items(request, context))
+        return request
 
     def get_data(
         self,
@@ -115,8 +130,13 @@ class DataSource(ABC):
         save_to_d3dataset(result, destination, mapper)
         return None
 
-    def get_last_published_ts(self) -> TimeStep | TimeRange:
+    def get_last_published_ts(self, request: DownloadRequest) -> TimeStep | TimeRange:
         """Discover the most recent output currently available from the provider.
+
+        Args:
+            request: Fully resolved request selecting the provider stream. Its time
+                range is a placeholder for availability discovery unless a source
+                explicitly documents time-bounded behavior.
 
         Returns:
             The provider's most recent published timestep or range.
@@ -129,6 +149,7 @@ class DataSource(ABC):
         Note:
             This is a live discovery operation, not static capability metadata.
         """
+        del request
         raise NotImplementedError(
             f"{type(self).__name__} does not implement availability discovery"
         )

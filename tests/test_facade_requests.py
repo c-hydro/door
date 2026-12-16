@@ -106,6 +106,16 @@ def test_call_overrides_replace_scalars_and_merge_mappings(facade):
     assert facade.bounds.bbox == (0, 1, 2, 3)
 
 
+def test_retained_request_defaults_include_and_update_bounds(facade):
+    assert facade._request_defaults["bounds"].bbox == (0, 1, 2, 3)
+
+    facade.set_bounds(BoundingBox(4, 5, 6, 7))
+
+    assert facade.bounds.bbox == (4, 5, 6, 7)
+    assert facade._request_defaults["bounds"].bbox == (4, 5, 6, 7)
+    assert facade.build_request(_time_range()).bounds.bbox == (4, 5, 6, 7)
+
+
 def test_caller_mappings_and_retained_defaults_are_isolated(facade):
     original_defaults = deepcopy(facade._request_defaults)
     qualifiers = {"level": ["surface"]}
@@ -119,7 +129,10 @@ def test_caller_mappings_and_retained_defaults_are_isolated(facade):
 
     assert request.qualifiers["level"] == ("surface",)
     assert request.options["headers"]["accept"] == ("json",)
-    assert facade._request_defaults == original_defaults
+    assert facade._request_defaults["bounds"].bbox == original_defaults["bounds"].bbox
+    assert {
+        key: value for key, value in facade._request_defaults.items() if key != "bounds"
+    } == {key: value for key, value in original_defaults.items() if key != "bounds"}
 
 
 def test_failed_validation_does_not_change_later_requests(facade):

@@ -6,26 +6,17 @@ request defaults, and creates a fresh immutable `DownloadRequest` for every oper
 Provider code receives only that request; it does not receive JSON workflow state or a
 destination.
 
-No real provider has migrated to this path yet. Until Phase 3 certifies one, the example
-below uses an application-defined `DataSource` registered under `MY-SOURCE`. The
-source's `fetch()` implementation and static capabilities are omitted for clarity.
+CHIRPS v3 is the first real provider migrated to this path. It remains experimental
+while its support ownership is established, but its source, facade, workflow,
+persistence, and live health paths are tested. The example below uses CHIRPS directly.
 
 ```python
 from door import DOORDownloader
-from door.core import DataSourceRegistry
-
-registry = DataSourceRegistry()
-registry.register("MY-SOURCE", lambda: MyDataSource, aliases=("my-source",))
-
 downloader = DOORDownloader(
-    source="MY-SOURCE",
-    source_registry=registry,
-    product="analysis",
-    variables=("precipitation",),
+    source="CHIRPS",
     temporal_frequency="daily",
-    bounds=[-10, 35, 30, 55],
-    qualifiers={"version": "v1"},
-    options={"timeout": 30},
+    bounds=[8, 38.5, 10, 41.5],
+    options={"get_prelim": True},
 )
 ```
 
@@ -65,6 +56,13 @@ writes each payload, and owns result and payload cleanup. A custom mapper may be
 as `mapper=` during facade construction. Persistence failures expose their partial
 `PersistenceReport`; provider failures remain provider failures.
 
+`get_last_ts()` performs live source availability discovery before comparing it with
+destination completeness. The facade builds a placeholder request containing all
+retained defaults, including bounds, and resolves it through the same validation path as
+`fetch()`. The source receives that resolved request. CHIRPS returns the latest `Day`,
+`Dekad`, or `Month` for its configured stream. True `get_prelim` selects preliminary
+availability where that stream exists; false restricts discovery to finalized data.
+
 ## Defaults and call overrides
 
 `build_request()` is available when an application needs to inspect the exact provider
@@ -98,5 +96,7 @@ classes; neither inherits the other's protocol.
 `DOORDownloader.from_options()` is the deliberate compatibility router. It returns a
 new facade for a registered `DataSource` and a `LegacyDownloader` instance otherwise.
 Direct `DOORDownloader(...)` construction never returns or constructs a legacy object.
-A provider becomes supported on the composed path only after its Phase 3 migration and
-provider-level tests; a legacy registry entry alone is not a support claim.
+A provider becomes supported on the composed path only after migration and
+provider-level tests; a legacy registry entry alone is not a support claim. See
+[Develop and migrate data sources](source-development.md) for the source-author contract,
+test requirements, and stability gate.

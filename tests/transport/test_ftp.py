@@ -9,11 +9,13 @@ from door.utils import FTPTransport, RetryPolicy
 
 
 class _FTPClient:
-    def __init__(self, outcomes=()):
+    def __init__(self, outcomes=(), listings=()):
         self.outcomes = list(outcomes)
+        self.listings = list(listings)
         self.connect_calls = []
         self.login_calls = []
         self.retrieve_calls = []
+        self.list_calls = []
         self.quit_calls = 0
         self.close_calls = 0
 
@@ -30,6 +32,13 @@ class _FTPClient:
             raise outcome
         for chunk in outcome:
             callback(chunk)
+
+    def nlst(self, directory):
+        self.list_calls.append(directory)
+        outcome = self.listings.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
 
     def quit(self):
         self.quit_calls += 1
@@ -161,3 +170,36 @@ def test_context_manager_closes_reused_connection(tmp_path):
         transport.download("/data.tif", tmp_path / "data.tif")
 
     assert client.quit_calls == 1
+
+
+def test_list_names_connects_lazily_and_reuses_connection():
+    client = _FTPClient(listings=[("one.tif", "two.tif"), ("three.tif",)])
+    transport = FTPTransport("ftp.example", client_factory=lambda: client)
+
+    assert transport.list_names("/first") == ("one.tif", "two.tif")
+    assert transport.list_names("/second") == ("three.tif",)
+
+    assert client.connect_calls == [("ftp.example", 21, 60.0)]
+    assert client.list_calls == ["/first", "/second"]
+
+
+def test_list_names_maps_missing_directory():
+    client = _FTPClient(listings=[ftplib.error_perm("550 unavailable")])
+    transport = FTPTransport("ftp.example", client_factory=lambda: client)
+
+    with pytest.raises(AssetNotPublished, match="/missing"):
+        transport.list_names("/missing")
+
+
+def test_list_names_reconnects_after_transient_failure():
+    first = _FTPClient(listings=[ftplib.error_temp("421 unavailable")])
+    second = _FTPClient(listings=[("available.tif",)])
+    transport = FTPTransport(
+        "ftp.example",
+        retry=RetryPolicy(max_attempts=2, backoff_base=0, jitter=0),
+        sleep=lambda _delay: None,
+        client_factory=_ClientFactory([first, second]),
+    )
+
+    assert transport.list_names("/data") == ("available.tif",)
+    assert first.close_calls == 1

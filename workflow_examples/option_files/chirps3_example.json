@@ -1,20 +1,19 @@
 {
     "TAGS":{
         "source"   : "CHIRPS",
-        "product"  : "CHIRPSv3-daily",
         "prod_name": "CHIRPS-precip1d"
     },
     "DATASETS":{
         "destination" : {
             "type" : "local",
-            "path" : "output/{source}/{product}/%Y",
+            "path" : "output/{source}/test/%Y",
             "filename" : "{prod_name}_sample_%Y%m%d.tif"
         }
     },
     "DOOR_DOWNLOADER" : {
-        "source"    : "CHIRPS",
-        "product"   : "{product}",
+        "source"      : "CHIRPS",
         "destination" : "{DATASETS.destination}",
+        "temporal_frequency" : "days",
         "bounds" : [8, 38.5, 10, 41.5],
         "options" : {
             "get_prelim" : true

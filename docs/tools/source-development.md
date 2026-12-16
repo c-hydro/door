@@ -1,0 +1,261 @@
+# Develop and migrate data sources
+
+This guide is the maintainer contract for provider implementations under
+`door.sources`. It describes the source API established by the CHIRPS v3 migration,
+how to move a legacy downloader onto it, and how to add a source without using the
+legacy hierarchy.
+
+CHIRPS is the reference implementation. It is registered on the new path and exercised
+through direct source, public facade, d3tools workflow, persistence, and live-provider
+tests. It remains `experimental`; passing tests do not by themselves supply the owners
+and support decision required for `stable` status.
+
+## The source boundary
+
+A source module normally contains one `DataSource` subclass and the private provider
+helpers needed to implement it. Source authors declare `SourceCapabilities`, optionally
+resolve conditional request rules, and implement one generator:
+
+```python
+class ExampleDataSource(DataSource):
+    capabilities = SourceCapabilities(...)
+
+    def _resolve_request(self, request: DownloadRequest) -> DownloadRequest:
+        return request
+
+    def _fetch_data(self, request, context):
+        for timestep in request.timesteps:
+            payload = retrieve_and_normalize(timestep, request.bounds)
+            yield payload, {
+                "valid_time": timestep,
+                "publication_state": PublicationState.FINAL,
+                "provider_url": "https://provider.example/asset",
+            }
+```
+
+The source does not construct `DownloadResult`, `DataItem`, or an identity. It does not
+write to a d3tools destination. `DataSource.fetch()` resolves and validates the request,
+creates the lazy result, and converts each `(payload, attributes)` pair into the correct
+item type.
+
+Attribute names that belong to `DataIdentity` or the time-model-specific identity
+override request-derived identity. Other string keys become item metadata. A monitoring
+source must yield `valid_time`. It must also yield `publication_state` when its product
+declares more than one possible publication state. This lets source code expose only
+values that vary by item.
+
+Provider work must remain lazy. Importing the module, registering the source,
+constructing the source, and calling `fetch()` must not connect, authenticate, scan
+files, or download data. Those operations start when the returned result is entered and
+iterated.
+
+Operational workflows also use `get_last_published_ts()` to determine the provider
+input boundary before comparing it with destination completeness. This method is an
+explicit live operation. It accepts the facade's operational `options`; a source whose
+publication policy depends on an option must honor it. Retained request defaults include
+product, variables, bounds, temporal frequency, aggregations, qualifiers, and options.
+The facade builds a placeholder request from all of them, resolves it through the same
+capability and `_resolve_request()` path used by `fetch()`, and passes the result to
+`get_last_published_ts(request)`. The placeholder time is not an availability limit.
+Sources therefore receive one validated request and do not duplicate selector defaults
+or validation in their availability implementation.
+
+CHIRPS returns a `Day`, `Dekad`, or `Month` matching the request's output stream. Within
+that stream it selects preliminary availability when `get_prelim` is true and finalized
+availability when false. Daily `rnl` always uses finalized availability because CHIRPS
+does not advertise a preliminary `rnl` stream. Discovery lists provider directories and
+does not download raster content.
+
+## Capabilities, validation, and request resolution
+
+`SourceCapabilities` is both the discoverable catalogue and the static request schema.
+It declares:
+
+- support status and monitoring or forecast time model;
+- authentication mechanisms and optional dependency group;
+- operational options and their defaults;
+- products, variables, output frequencies, aggregations, qualifiers, spatial coverage,
+  resolutions, coordinate systems, and publication states.
+
+The request passes through three stages:
+
+1. `SourceCapabilities.resolve_request()` selects product defaults and materialises
+   declarative defaults such as frequency and options.
+2. `DataSource._resolve_request()` applies conditional, source-specific rules that the
+   static schema cannot express cleanly.
+3. `SourceCapabilities.validate_request()` checks the resolved request again.
+
+For CHIRPS, capabilities default `get_prelim` and monthly output. The source-specific
+hook defaults `daily_disaggregation` to `sat` only for daily requests and rejects that
+qualifier for dekadal and monthly requests.
+
+`DownloadRequest` normalises frequency aliases through d3tools. Source code sees
+canonical values such as `d`, `t`, and `m`, and uses `request.timesteps` for aligned
+d3tools `Day`, `Dekad`, and `Month` values. Do not write a second calendar iterator in
+the source.
+
+When `variables` is omitted from `DOORDownloader`, the facade selects every variable
+declared by the chosen product. A source must still declare its variable catalogue
+accurately. Multi-variable providers may yield one variable at a time by overriding
+`variables` in the item attributes, or yield a combined payload when that is the
+declared representation.
+
+## Retrieval, resources, and absence
+
+The source owns the relationship between output timesteps and provider retrieval
+units. They need not be one-to-one. One provider file may produce a month, a year, or a
+forecast run of outputs. Group aligned `request.timesteps` by the provider unit, acquire
+that unit once, yield all derived outputs, and release it before moving to the next
+group.
+
+Use the utilities in `door.utils` for common mechanics, but keep provider paths,
+publication rules, decoding, and normalisation in the source:
+
+- `FTPTransport` reuses a lazy FTP connection and performs bounded, atomic downloads;
+- `HTTPTransport` provides bounded HTTP acquisition;
+- `open_raster()` opens local rasters or remote COGs, crops to a `BoundingBox`, loads
+  the data, and translates provider/decode errors;
+- `set_raster_nodata()` replaces a sentinel and records the normalized nodata value.
+
+`context.workspace` is owned by the result and removed when it closes. Shorter-lived
+temporary directories should be created beneath it around the smallest retrieval unit
+that needs disk staging. A payload yielded from such a directory must already be loaded
+and detached from the staged file.
+
+Missing publication is expected data state, not transport failure. Emit an
+`AbsenceEvent` and continue:
+
+```python
+context.emit(
+    AbsenceEvent(
+        reason=AbsenceReason.NOT_PUBLISHED,
+        message="data is not published for the requested timestep",
+        scope={"valid_time": timestep},
+    )
+)
+```
+
+Do not turn timeouts, authentication failures, malformed content, grid mismatches, or
+programming errors into absence. Let their typed exceptions propagate.
+
+## What CHIRPS establishes
+
+CHIRPS v3 exposes one default product and one variable, `precipitation`. Its output
+frequencies are daily, dekadal, and monthly. Provider pentads are not a public output;
+two complete pentads are summed to produce one dekad.
+
+For every timestep CHIRPS plans ordered candidate groups:
+
+- final daily and monthly data are remote COGs;
+- a final dekad is an atomic pair of pentadal COGs;
+- preliminary daily and monthly data are staged TIFFs;
+- a preliminary dekad is an atomic pair of pentadal TIFFs; and
+- `rnl` daily data has no preliminary fallback.
+
+A group is all-or-nothing. CHIRPS never combines one final and one preliminary pentad.
+It tries the complete final group, then the complete preliminary group when
+`get_prelim` is enabled. One `FTPTransport` is created inside `_fetch_data()` and reused
+for the complete request. Remote COGs are read directly; TIFFs are downloaded into an
+item-scoped temporary directory beneath the result workspace and removed after loading.
+All outputs replace provider nodata `-9999` with `NaN`.
+
+## Migrate a legacy source
+
+Migration is an implementation replacement, not a subclass refactor. Keep the legacy
+source working until the new source passes its complete test boundary.
+
+1. Inventory the legacy source's real behavior: products, variables, aliases,
+   frequencies, aggregations, qualifiers, options, credentials, publication states,
+   spatial limits, missing-data policy, and provider retrieval units.
+2. Separate output identity from operational controls. Identity selectors belong in
+   products, qualifiers, variables, aggregations, and publication state. Retry,
+   preliminary fallback, and similar behavior belongs in `OptionCapability`.
+3. Add `src/door/sources/<source>.py` with static capabilities. Start as
+   `SupportStatus.EXPERIMENTAL`.
+4. Implement conditional defaults in `_resolve_request()` only when they depend on
+   another selector. Keep ordinary defaults in capabilities.
+5. Implement `_fetch_data(request, context)`. Iterate `request.timesteps`, or group them
+   by the provider retrieval unit. Yield payload-and-attribute pairs and emit structured
+   absence events.
+6. Reuse shared transports and I/O helpers. Keep connections and bundled assets alive
+   only as long as their provider unit requires.
+7. Add capability, planning, mocked retrieval, fixture decode, source lifecycle,
+   failure, availability-discovery, facade registration, and end-to-end workflow tests.
+8. Register a lazy loader in `door.sources.register_builtin_sources()`. Importing
+   `door` may register the loader but must not import the provider module.
+9. Remove the source from `door.legacy_sources.registry` only when the new path passes.
+   `DOORDownloader.from_options()` checks the new registry first, so leaving the same
+   key in both registries is ambiguous and unnecessary.
+10. Update `door.available_sources()`, examples, supported-source documentation, health
+    policy, and optional dependencies as needed.
+
+Old configuration translation is deliberately not part of the CHIRPS transition yet.
+Do not hide legacy product names or field reshaping inside provider retrieval. If a
+translator is added later, register it through the registry's
+`configuration_translator` boundary and test it separately from the source.
+
+## Create a new source
+
+For a source with no legacy implementation, begin at steps 1–7 above using provider
+documentation and small inspected fixtures as evidence. Then register it directly in
+the migrated registry. Do not add a placeholder to the legacy registry, inherit
+`LegacyDownloader`, or create a source-specific result/item class.
+
+Keep the first implementation in one module unless provider catalogue or decoding code
+is independently large. Private helpers are appropriate for asset planning, URL
+construction, decoding, and normalization. Avoid dependency-injection arguments on
+ordinary source helpers solely for tests; patch the module boundary in tests when the
+real API should remain simple.
+
+## Required tests and support status
+
+Ordinary pull-request CI must remain provider-independent. It should cover:
+
+- capabilities and invalid selections;
+- request defaults and source-specific resolution;
+- exact asset planning for representative boundary dates;
+- final/preliminary ordering and atomic multi-asset fallback;
+- transport reuse and cleanup;
+- raster or tabular decoding through small synthetic fixtures;
+- nodata, scaling, spatial selection, and normalized metadata;
+- expected absence versus transport/content failures;
+- lazy registration and default-variable selection; and
+- execution of the documented d3tools workflow example through persistence with only
+  external provider access mocked.
+
+Every stable migrated source must be listed in
+`tests/end_to_end/test_stable_source_gate.py` and have a passing end-to-end test. The
+normal CI suite runs that test. Marking capabilities `STABLE` before adding the entry
+causes the gate to fail.
+
+Real-provider checks belong under `tests/live` and must be opt-in. The CHIRPS health
+check covers finalized `sat` and `rnl` daily COGs, the finalized pentad pair used for a
+dekad, and a finalized monthly COG. It discovers and decodes the newest preliminary
+daily TIFF, complete preliminary pentad pair, and preliminary monthly TIFF. It also
+checks both preliminary-enabled and final-only `get_last_published_ts()` behavior.
+`.github/workflows/source-health.yml` runs it every Monday and Thursday and supports
+manual dispatch. A failure fails the workflow and creates or updates the open `CHIRPS
+source health check failed` issue. A live failure is an investigation signal; it must
+not automatically retire or downgrade the source.
+
+Before changing a source to `stable`, also provide the ownership, source documentation,
+mocked provider tests, fixture decode tests, and explicit live smoke-test policy required
+by the repository support policy.
+
+## Verification commands
+
+Use the shared development environment:
+
+```bash
+/home/luca/Documents/CIMA_code/workspace_env/.venv/bin/python -m pytest tests -q
+/home/luca/Documents/CIMA_code/workspace_env/.venv/bin/python -m ruff check src/door/sources tests
+git diff --check
+```
+
+Run live checks explicitly; they contact external systems:
+
+```bash
+DOOR_LIVE_SOURCE_TESTS=1 \
+  /home/luca/Documents/CIMA_code/workspace_env/.venv/bin/python \
+  -m pytest tests/live/test_chirps_health.py -q
+```

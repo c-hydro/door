@@ -35,10 +35,12 @@ jobs:
           src/door/utils/http.py
           src/door/utils/processes.py
           src/door/utils/retry.py
-          src/door/data_sources/registry.py
+          src/door/sources
           tests
       - name: Run tests
         run: python -m pytest tests -q
+      - name: Validate documentation
+        run: python tools/check_docs.py
 
   package:
     runs-on: ubuntu-latest

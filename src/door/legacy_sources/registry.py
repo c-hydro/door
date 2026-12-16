@@ -22,9 +22,6 @@ _SOURCE_SPECS = {
     "CDSE-S3": _SourceSpec(
         "door.legacy_sources.cdse.cdses3_downloader", "CDSES3Downloader", "cdse-s3"
     ),
-    "CHIRPS": _SourceSpec(
-        "door.legacy_sources.chirps.chirps_downloader", "CHIRPSDownloader", "raster"
-    ),
     "CHRS": _SourceSpec(
         "door.legacy_sources.persiann.chrs_downloader", "CHRSDownloader", "raster"
     ),
