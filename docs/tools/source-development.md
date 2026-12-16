@@ -194,6 +194,26 @@ Do not hide legacy product names or field reshaping inside provider retrieval. I
 translator is added later, register it through the registry's
 `configuration_translator` boundary and test it separately from the source.
 
+## Source-development starters
+
+Two repository-maintained starters support source development:
+
+- [`_new_source_template.py`](../../src/door/sources/_new_source_template.py) is a
+  human-readable source skeleton. Copy it to `src/door/sources/<source>.py`, replace
+  every `NEW` placeholder, and remove example capabilities that the provider does not
+  support. It shows the required `_fetch_data()` boundary, stable-source availability
+  discovery, static capability declarations, and the pattern for emitting non-fatal
+  absence events.
+- The [`create-door-source` agent skill](../../.agents/skills/create-door-source/SKILL.md)
+  guides an agent through the provider questions, implementation boundaries,
+  registration, and test coverage needed for a new or migrated source. It uses the
+  checked-out project's configured Python environment and repository instructions, so
+  it does not depend on a particular developer's workstation layout.
+
+Both are starting aids, not provider specifications. Confirm products, variables,
+publication behavior, authentication, spatial and temporal constraints, failure modes,
+and availability discovery from provider evidence before implementing the adapter.
+
 ## Create a new source
 
 For a source with no legacy implementation, begin at steps 1–7 above using provider
