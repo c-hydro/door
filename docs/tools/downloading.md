@@ -103,20 +103,29 @@ that file once, crops and loads the requested region, and derives every requeste
 timestep and aggregation before closing it. An output is absent when its complete set
 of hourly samples is unavailable. Published assets are treated as final.
 
-The legacy `options` form remains accepted through `DOORDownloader.from_options()`:
+The legacy `options` form can be converted explicitly with
+`translate_legacy_configuration()`. Registry routing does not apply this translation
+automatically, so applications can inspect and persist the migrated configuration
+before constructing the facade:
 
 ```python
+from door.sources.jra import translate_legacy_configuration
+
+legacy = {
+    "product": "JRA-3Q",
+    "bounds": [8, 38.5, 10, 41.5],
+    "options": {
+        "freq": "d",
+        "variables": ["precipitation", "temperature"],
+        "agg_method": ["sum", ["min", "max", "mean"]],
+        "resolution": 0.375,
+    },
+}
+translated = translate_legacy_configuration(legacy)
 downloader = DOORDownloader.from_options(
     {
         "source": "JRA",
-        "product": "jra-3q",
-        "bounds": [8, 38.5, 10, 41.5],
-        "options": {
-            "freq": "d",
-            "variables": ["precipitation", "temperature"],
-            "agg_method": ["sum", ["min", "max", "mean"]],
-            "resolution": 0.375,
-        },
+        **translated,
     }
 )
 ```

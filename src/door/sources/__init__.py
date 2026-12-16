@@ -13,12 +13,6 @@ def _load_jra():
     return JRADataSource
 
 
-def _translate_jra(configuration):
-    from .jra import translate_legacy_configuration
-
-    return translate_legacy_configuration(configuration)
-
-
 def register_builtin_sources() -> None:
     """Register built-in migrated sources without importing provider modules."""
     available = data_source_registry.available_sources()
@@ -31,5 +25,4 @@ def register_builtin_sources() -> None:
         data_source_registry.register(
             "JRA",
             _load_jra,
-            configuration_translator=_translate_jra,
         )

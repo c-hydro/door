@@ -201,9 +201,14 @@ source working until the new source passes its complete test boundary.
 10. Update `door.available_sources()`, examples, supported-source documentation, health
     policy, and optional dependencies as needed.
 
+
 Configuration translation is deliberately not part of source registration. Translate
 legacy product names or reshape fields explicitly before facade construction; do not
 hide those changes inside provider retrieval.
+Do not hide legacy product names or field reshaping inside provider retrieval. JRA
+provides a separately callable translator as a migration aid, but registry routing does
+not invoke it automatically. This keeps conversion explicit and lets callers inspect
+or persist the modern configuration before using it.
 
 ## Source-development starters
 

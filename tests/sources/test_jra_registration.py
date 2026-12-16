@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from door import DOORDownloader
-from door.core import data_source_registry
+from door.core import RequestValidationError, data_source_registry
 from door.legacy_sources.registry import available_sources as legacy_sources
 from door.sources.jra import JRADataSource, translate_legacy_configuration
 
@@ -18,11 +18,10 @@ def test_jra_is_registered_only_in_the_new_contract_registry():
     assert isinstance(data_source_registry.create("JRA"), JRADataSource)
 
 
-def test_legacy_workflow_example_builds_multi_aggregation_request():
+def test_workflow_example_builds_multi_aggregation_request():
     example = Path("workflow_examples/option_files/jra-3Q_example.json")
     configuration = json.loads(example.read_text())["DOOR_DOWNLOADER"]
     configuration["source"] = "JRA"
-    configuration["product"] = "jra-3q"
     configuration["destination"] = {"path": "/tmp", "filename": "jra.tif"}
 
     downloader = DOORDownloader.from_options(configuration)
@@ -36,6 +35,34 @@ def test_legacy_workflow_example_builds_multi_aggregation_request():
         "precipitation": ("sum",),
         "temperature": ("min", "max", "mean"),
     }
+
+
+def test_legacy_configuration_requires_explicit_translation():
+    legacy = {
+        "source": "JRA",
+        "product": "JRA-3Q",
+        "bounds": [8, 38.5, 10, 41.5],
+        "options": {
+            "freq": "d",
+            "variables": ["precipitation", "temperature"],
+            "agg_method": ["sum", ["min", "max", "mean"]],
+            "resolution": 0.375,
+        },
+    }
+
+    downloader = DOORDownloader.from_options(legacy)
+    unresolved = downloader.build_request([dt.datetime(2024, 1, 1)])
+    with pytest.raises(RequestValidationError, match="unsupported options"):
+        downloader._resolve_data_source().resolve_request(unresolved)
+
+    translated = translate_legacy_configuration(
+        {key: value for key, value in legacy.items() if key != "source"}
+    )
+    downloader = DOORDownloader.from_options({"source": "JRA", **translated})
+    request = downloader.build_request([dt.datetime(2024, 1, 1)])
+
+    assert request.temporal_frequency == "d"
+    assert request.aggregations["temperature"] == ("min", "max", "mean")
 
 
 def test_legacy_translation_rejects_other_resolutions():
