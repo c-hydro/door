@@ -368,15 +368,17 @@ class ProductCapabilities:
             raise UnsupportedSelectionError(
                 f"unsupported temporal frequency: {frequency}"
             )
-        for variable, method in request.aggregations.items():
+        for variable, methods in request.aggregations.items():
             if variable not in request.variables:
                 raise RequestValidationError(
                     f"aggregation variable '{variable}' is not requested"
                 )
-            if method not in self.temporal.aggregations.get(variable, ()):
-                raise UnsupportedSelectionError(
-                    f"unsupported aggregation for '{variable}': {method}"
-                )
+            supported = self.temporal.aggregations.get(variable, ())
+            for method in methods:
+                if method not in supported:
+                    raise UnsupportedSelectionError(
+                        f"unsupported aggregation for '{variable}': {method}"
+                    )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -541,7 +543,7 @@ class SourceCapabilities:
         for variable in request.variables:
             default_aggregation = product.temporal.default_aggregations.get(variable)
             if default_aggregation is not None:
-                aggregations.setdefault(variable, default_aggregation)
+                aggregations.setdefault(variable, (default_aggregation,))
         options = {option.name: option.default for option in self.options}
         options.update(request.options)
         if (

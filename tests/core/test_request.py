@@ -39,7 +39,12 @@ class TestDownloadRequest:
         )
 
         assert request.temporal_frequency == "d"
-        assert request.aggregations == {"rain": "sum"}
+        assert request.aggregations == {"rain": ("sum",)}
+
+    def test_normalizes_multiple_aggregation_methods_in_requested_order(self):
+        request = _request(aggregations={"rain": [" min ", "max", "mean"]})
+
+        assert request.aggregations == {"rain": ("min", "max", "mean")}
 
     @pytest.mark.parametrize("frequency", ["d", "day", "days", "daily", " DAILY "])
     def test_normalizes_equivalent_frequency_aliases(self, frequency):
@@ -92,7 +97,13 @@ class TestDownloadRequest:
 
     @pytest.mark.parametrize(
         "aggregations",
-        ["sum", {"rain": ""}, {"rain": 1}],
+        [
+            "sum",
+            {"rain": ""},
+            {"rain": 1},
+            {"rain": []},
+            {"rain": ["sum", "sum"]},
+        ],
     )
     def test_rejects_invalid_aggregations(self, aggregations):
         with pytest.raises(RequestValidationError, match="aggregations"):

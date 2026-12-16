@@ -44,19 +44,20 @@ def destination_cases(
         common["temporal_frequency"] = request.temporal_frequency
     cases = []
     for variable in request.variables:
-        aggregation = request.aggregations.get(
+        aggregations = request.aggregations.get(
             variable,
-            "__agg_method__",
+            ("__agg_method__",),
         )
-        for tile in tiles:
-            for state in states:
-                cases.append(
-                    {
-                        **common,
-                        "variable": variable,
-                        "agg_method": aggregation,
-                        "tile": tile,
-                        "publication_state": state.value,
-                    }
-                )
+        for aggregation in aggregations:
+            for tile in tiles:
+                for state in states:
+                    cases.append(
+                        {
+                            **common,
+                            "variable": variable,
+                            "agg_method": aggregation,
+                            "tile": tile,
+                            "publication_state": state.value,
+                        }
+                    )
     return tuple(cases)

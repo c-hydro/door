@@ -113,7 +113,7 @@ def test_supported_json_shape_constructs_executes_persists_and_cleans(monkeypatc
     assert request.time.end == dt.datetime(2024, 1, 2)
     assert request.bounds.bbox == (10, 20, 30, 40)
     assert request.temporal_frequency == "d"
-    assert request.aggregations == {"rain": "sum"}
+    assert request.aggregations == {"rain": ("sum",)}
     assert request.qualifiers == {"version": "v1"}
     assert request.options == {"timeout": 30}
     assert len(destination.writes) == 1

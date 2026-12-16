@@ -26,8 +26,10 @@ class DownloadRequest:
         product: Optional source-defined dataset family or collection.
         temporal_frequency: Optional output frequency accepted by d3tools and stored
             as its canonical unit code, such as ``"d"`` or ``"t"``.
-        aggregations: Variables mapped to explicitly requested temporal aggregation
-            methods. Sources with fixed temporal semantics need not expose a choice.
+        aggregations: Variables mapped to one or more explicitly requested temporal
+            aggregation methods. A source may reuse one provider retrieval to produce
+            every selected method. Sources with fixed temporal semantics need not
+            expose a choice.
         qualifiers: Source-specific identity dimensions such as processing version or
             daily disaggregation input.
         options: Operational controls that do not form output identity.
@@ -45,7 +47,7 @@ class DownloadRequest:
     bounds: BoundingBox
     product: str | None = None
     temporal_frequency: str | None = None
-    aggregations: Mapping[str, str] = field(default_factory=dict)
+    aggregations: Mapping[str, str | Sequence[str]] = field(default_factory=dict)
     qualifiers: Mapping[str, Any] = field(default_factory=dict)
     options: Mapping[str, Any] = field(default_factory=dict)
 
@@ -82,18 +84,15 @@ class DownloadRequest:
             _optional_time_unit(self.temporal_frequency),
         )
         aggregations = freeze_mapping(self.aggregations, "aggregations")
-        if any(
-            not isinstance(method, str) or not method.strip()
-            for method in aggregations.values()
-        ):
-            raise RequestValidationError(
-                "'aggregations' values must be non-empty strings"
-            )
+        normalized_aggregations = {
+            variable: _aggregation_methods(methods, variable)
+            for variable, methods in aggregations.items()
+        }
         object.__setattr__(
             self,
             "aggregations",
             freeze_mapping(
-                {key: method.strip() for key, method in aggregations.items()},
+                normalized_aggregations,
                 "aggregations",
             ),
         )
@@ -159,3 +158,28 @@ def _optional_time_unit(value: object) -> str | None:
             "weekly temporal frequency is not supported by d3tools timestep generation"
         )
     return unit
+
+
+def _aggregation_methods(value: object, variable: str) -> tuple[str, ...]:
+    """Normalize one variable's aggregation selection to unique method names."""
+    values = (value,) if isinstance(value, str) else value
+    if isinstance(values, (bytes, bytearray)):
+        values = ()
+    try:
+        methods = tuple(values)
+    except TypeError as error:
+        raise RequestValidationError(
+            f"'aggregations.{variable}' must be a string or sequence of strings"
+        ) from error
+    if not methods or any(
+        not isinstance(method, str) or not method.strip() for method in methods
+    ):
+        raise RequestValidationError(
+            f"'aggregations.{variable}' must contain non-empty strings"
+        )
+    normalized = tuple(method.strip() for method in methods)
+    if len(set(normalized)) != len(normalized):
+        raise RequestValidationError(
+            f"'aggregations.{variable}' cannot contain duplicates"
+        )
+    return normalized

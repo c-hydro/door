@@ -23,7 +23,7 @@ def test_cases_cover_variables_aggregations_tiles_state_and_identity():
         time=TimeRange(dt.datetime(2024, 1, 1), dt.datetime(2024, 1, 2)),
         bounds=BoundingBox(-180, -90, 180, 90),
         temporal_frequency="daily",
-        aggregations={"rain": "sum", "temperature": "mean"},
+        aggregations={"rain": "sum", "temperature": ("min", "max", "mean")},
         qualifiers={"version": "v2"},
     )
 
@@ -33,7 +33,7 @@ def test_cases_cover_variables_aggregations_tiles_state_and_identity():
         publication_states=(PublicationState.PRELIMINARY, PublicationState.FINAL),
     )
 
-    assert len(cases) == 8
+    assert len(cases) == 16
     assert cases[0] == {
         "version": "v2",
         "product": "analysis",
@@ -44,6 +44,11 @@ def test_cases_cover_variables_aggregations_tiles_state_and_identity():
         "publication_state": "preliminary",
     }
     assert cases[-1]["variable"] == "temperature"
+    assert [
+        case["agg_method"]
+        for case in cases
+        if case["variable"] == "temperature"
+    ] == ["min"] * 4 + ["max"] * 4 + ["mean"] * 4
     assert cases[-1]["agg_method"] == "mean"
     assert cases[-1]["tile"] == "east"
     assert cases[-1]["publication_state"] == "final"

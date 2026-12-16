@@ -271,6 +271,84 @@ class TestDataSourceBoundary:
         assert item.identity.publication_state is PublicationState.PRELIMINARY
         assert item.metadata == {"provider_url": "https://provider.example/data"}
 
+    def test_multi_aggregation_outputs_require_one_concrete_method_identity(self):
+        multi_capabilities = SourceCapabilities(
+            source="multi-aggregation",
+            status=SupportStatus.EXPERIMENTAL,
+            time_model=TimeModel.MONITORING,
+            products=(
+                ProductCapabilities(
+                    name=None,
+                    default=True,
+                    variables=("rain",),
+                    temporal=TemporalCapabilities(
+                        frequencies=(),
+                        aggregations={"rain": ("sum", "max")},
+                    ),
+                ),
+            ),
+        )
+
+        class AmbiguousSource(DataSource):
+            capabilities = multi_capabilities
+
+            def _fetch_data(self, request, context):
+                yield b"payload", {"valid_time": request.time.days[0]}
+
+        request = _monitoring_request(
+            product=None,
+            aggregations={"rain": ("sum", "max")},
+        )
+        result = AmbiguousSource().fetch(request)
+
+        with pytest.raises(DataValidationError, match="one requested aggregation"):
+            with result:
+                list(result)
+
+    def test_multi_aggregation_outputs_may_reuse_one_request_for_separate_items(self):
+        multi_capabilities = SourceCapabilities(
+            source="multi-aggregation",
+            status=SupportStatus.EXPERIMENTAL,
+            time_model=TimeModel.MONITORING,
+            products=(
+                ProductCapabilities(
+                    name=None,
+                    default=True,
+                    variables=("rain",),
+                    temporal=TemporalCapabilities(
+                        frequencies=(),
+                        aggregations={"rain": ("sum", "max")},
+                    ),
+                ),
+            ),
+        )
+
+        class ConcreteSource(DataSource):
+            capabilities = multi_capabilities
+
+            def _fetch_data(self, request, context):
+                for method in request.aggregations["rain"]:
+                    yield method, {
+                        "valid_time": request.time.days[0],
+                        "aggregations": {"rain": method},
+                    }
+
+        request = _monitoring_request(
+            product=None,
+            aggregations={"rain": ("sum", "max")},
+        )
+        result = ConcreteSource().fetch(request)
+
+        with result:
+            items = list(result)
+            payloads = [item.payload for item in items]
+
+        assert payloads == ["sum", "max"]
+        assert [item.identity.aggregations for item in items] == [
+            {"rain": "sum"},
+            {"rain": "max"},
+        ]
+
     def test_output_attributes_must_be_a_string_keyed_mapping(self):
         class InvalidOutputSource(_SyntheticMonitoringSource):
             def _fetch_data(self, request, context):

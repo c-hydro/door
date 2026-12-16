@@ -96,7 +96,7 @@ def test_call_overrides_replace_scalars_and_merge_mappings(facade):
     assert request.variables == ("temperature",)
     assert request.bounds.bbox == (10, 11, 12, 13)
     assert request.temporal_frequency == "d"
-    assert request.aggregations == {"rain": "sum"}
+    assert request.aggregations == {"rain": ("sum",)}
     assert request.qualifiers == {"version": "v2", "level": "surface"}
     assert request.options == {
         "retry": 5,

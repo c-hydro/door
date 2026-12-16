@@ -281,8 +281,31 @@ class TestSourceCapabilities:
             )
         )
 
-        assert defaulted.aggregations == {"rain": "sum"}
-        assert overridden.aggregations == {"rain": "mean"}
+        assert defaulted.aggregations == {"rain": ("sum",)}
+        assert overridden.aggregations == {"rain": ("mean",)}
+
+    def test_accepts_multiple_supported_aggregations_for_one_variable(self):
+        product = _product(
+            temporal=TemporalCapabilities(
+                frequencies=("daily",),
+                aggregations={"rain": ("sum", "mean", "max")},
+            )
+        )
+        capabilities = SourceCapabilities(
+            source="synthetic",
+            status=SupportStatus.EXPERIMENTAL,
+            time_model=TimeModel.MONITORING,
+            products=(product,),
+        )
+
+        selected = capabilities.validate_request(
+            _request(
+                aggregations={"rain": ("max", "mean")},
+                qualifiers={"version": "v1"},
+            )
+        )
+
+        assert selected is product
 
     def test_rejects_unknown_explicit_product(self):
         capabilities = SourceCapabilities(

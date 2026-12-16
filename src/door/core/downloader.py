@@ -61,7 +61,8 @@ class DOORDownloader:
             bounds: Optional spatial bounds retained as a request default.
             destination: Optional d3tools destination used by persistence calls.
             temporal_frequency: Optional output frequency retained as a request default.
-            aggregations: Optional variable-to-aggregation defaults.
+            aggregations: Optional variable-to-aggregation defaults. Each value may
+                select one method or a sequence of methods.
             qualifiers: Optional identity qualifier defaults.
             options: Optional operational option defaults.
             mapper: Optional item-to-destination mapping used by `get_data()`.
@@ -248,7 +249,8 @@ class DOORDownloader:
                 nor facade defaults provide one, all variables from the selected
                 product capabilities are used.
             temporal_frequency: Optional call-specific output frequency.
-            aggregations: Temporal aggregation overrides merged by variable.
+            aggregations: Temporal aggregation overrides merged by variable. Each
+                value may select one method or a sequence of methods.
             qualifiers: Identity qualifier overrides.
             options: Operational option overrides.
 

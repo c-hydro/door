@@ -173,8 +173,11 @@ class DataSource(ABC):
         Returns:
             Pairs containing a payload and a string-keyed mapping. Identity field
             names override values derived from the request; other keys become item
-            metadata. Monitoring outputs must provide `valid_time` and must provide
-            `publication_state` when the selected product supports more than one.
+            metadata. When a request selects multiple aggregations for a variable,
+            each output containing that variable must override `aggregations` with
+            one concrete selected method. Monitoring outputs must provide `valid_time`
+            and must provide `publication_state` when the selected product supports
+            more than one.
 
         Raises:
             ProviderError: If provider access or content processing fails.
@@ -204,7 +207,11 @@ class DataSource(ABC):
             "product": request.product,
             "variables": request.variables,
             "temporal_frequency": request.temporal_frequency,
-            "aggregations": request.aggregations,
+            "aggregations": {
+                variable: methods[0]
+                for variable, methods in request.aggregations.items()
+                if len(methods) == 1
+            },
             "bounds": request.bounds,
             "qualifiers": request.qualifiers,
         }
@@ -244,6 +251,18 @@ class DataSource(ABC):
                 raise DataValidationError(
                     f"source output is missing required identity fields: {names}"
                 )
+            item_variables = identity_values["variables"]
+            item_aggregations = identity_values["aggregations"]
+            for variable in item_variables:
+                requested_methods = request.aggregations.get(variable, ())
+                if (
+                    len(requested_methods) > 1
+                    and item_aggregations.get(variable) not in requested_methods
+                ):
+                    raise DataValidationError(
+                        "source output must identify one requested aggregation for "
+                        f"multi-aggregation variable '{variable}'"
+                    )
             metadata = {
                 key: value
                 for key, value in attributes.items()
