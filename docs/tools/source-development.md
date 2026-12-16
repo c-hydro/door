@@ -189,10 +189,9 @@ source working until the new source passes its complete test boundary.
 10. Update `door.available_sources()`, examples, supported-source documentation, health
     policy, and optional dependencies as needed.
 
-Old configuration translation is deliberately not part of the CHIRPS transition yet.
-Do not hide legacy product names or field reshaping inside provider retrieval. If a
-translator is added later, register it through the registry's
-`configuration_translator` boundary and test it separately from the source.
+Configuration translation is deliberately not part of source registration. Translate
+legacy product names or reshape fields explicitly before facade construction; do not
+hide those changes inside provider retrieval.
 
 ## Source-development starters
 

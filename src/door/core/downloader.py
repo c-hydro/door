@@ -145,10 +145,6 @@ class DOORDownloader:
             return LegacyDownloader.from_options(legacy_options, *args)
         if args:
             raise TypeError("positional arguments are supported only by legacy sources")
-        init_options = cls._new_contract_registry.translate_configuration(
-            canonical_source,
-            init_options,
-        )
         return cls(source=canonical_source, **init_options)
 
     def _resolve_data_source(self) -> DataSource:

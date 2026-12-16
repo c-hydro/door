@@ -116,28 +116,3 @@ def test_unknown_source_is_rejected_without_calling_registered_loader():
 
     with pytest.raises(ValueError, match="Invalid data source"):
         registry.create("unknown")
-
-
-def test_source_owned_configuration_translation_is_lazy_and_detached():
-    registry = DataSourceRegistry()
-    calls = []
-
-    def translate(configuration):
-        calls.append(dict(configuration))
-        return {**configuration, "variables": ["rain"]}
-
-    registry.register(
-        "SYNTHETIC",
-        lambda: _SyntheticSource,
-        configuration_translator=translate,
-    )
-    original = {"options": {"retry": True}}
-
-    translated = registry.translate_configuration("synthetic", original)
-
-    assert translated == {
-        "options": {"retry": True},
-        "variables": ["rain"],
-    }
-    assert original == {"options": {"retry": True}}
-    assert calls == [original]
