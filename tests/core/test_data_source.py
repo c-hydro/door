@@ -200,6 +200,27 @@ class TestDataSourceBoundary:
 
         assert adapter.operations == ["provider-operation"]
 
+    def test_early_result_close_closes_nested_provider_iterator(self):
+        closed = []
+
+        class ResourceSource(_SyntheticMonitoringSource):
+            def _fetch_data(self, request, context):
+                try:
+                    for day in (1, 2):
+                        yield b"payload", {
+                            "valid_time": Day.from_date(dt.datetime(2024, 1, day)),
+                            "publication_state": PublicationState.FINAL,
+                        }
+                finally:
+                    closed.append(True)
+
+        result = ResourceSource().fetch(_monitoring_request())
+        with result:
+            first = next(iter(result))
+            assert first.identity.valid_time == Day(2024, 1)
+
+        assert closed == [True]
+
     def test_expected_absence_is_an_event_not_an_item_or_exception(self):
         adapter = _SyntheticMonitoringSource(missing=True)
         result = adapter.fetch(_monitoring_request())

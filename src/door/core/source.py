@@ -223,7 +223,35 @@ class DataSource(ABC):
         identity_fields = set(DataIdentity.__dataclass_fields__)
         identity_fields.update(identity_type.__dataclass_fields__)
 
-        for output in self._fetch_data(request, context):
+        provider_outputs = iter(self._fetch_data(request, context))
+        try:
+            yield from self._validated_items(
+                provider_outputs,
+                request=request,
+                identity_type=identity_type,
+                item_type=item_type,
+                required_fields=required_fields,
+                common_identity=common_identity,
+                identity_fields=identity_fields,
+            )
+        finally:
+            close = getattr(provider_outputs, "close", None)
+            if close is not None:
+                close()
+
+    def _validated_items(
+        self,
+        outputs: Iterable[tuple[Any, Mapping[str, Any]]],
+        *,
+        request: DownloadRequest,
+        identity_type: type[MonitoringIdentity] | type[ForecastIdentity],
+        item_type: type[MonitoringDataItem] | type[ForecastDataItem],
+        required_fields: set[str],
+        common_identity: Mapping[str, Any],
+        identity_fields: set[str],
+    ) -> Iterable[DataItem[Any]]:
+        """Convert an active provider iterator to validated items."""
+        for output in outputs:
             try:
                 payload, attributes = output
             except (TypeError, ValueError) as error:
