@@ -11,6 +11,7 @@ from d3tools import timestepping as ts
 from d3tools.data import Dataset
 
 from ..base_downloaders import LegacyDownloader
+from ._download_logging import DownloadLogObserver, log_request
 from .completeness import destination_cases
 from .errors import RequestValidationError
 from .persistence import DatasetItemMapper, save_to_d3dataset
@@ -396,8 +397,33 @@ class DOORDownloader:
         )
         if resolved_destination is None:
             raise ValueError("No destination specified")
+        request = self.build_request(
+            time_range,
+            space_bounds,
+            options=options,
+        )
+        source = self._resolve_data_source()
         result = self.fetch(time_range, space_bounds, options=options)
-        save_to_d3dataset(result, resolved_destination, self._dataset_mapper)
+        resolved_request = getattr(result, "_resolved_request", None)
+        if resolved_request is None:
+            resolved_request = source.resolve_request(request)
+        capabilities = source.source_capabilities()
+        log_request(self.log, resolved_request, capabilities=capabilities)
+        observer = DownloadLogObserver(
+            resolved_destination,
+            result,
+            resolved_request,
+            capabilities,
+            self.log,
+        )
+        try:
+            save_to_d3dataset(result, observer, self._dataset_mapper)
+        except Exception as error:
+            observer.log_remaining_events()
+            observer.log_failure(error)
+            raise
+        finally:
+            observer.log_remaining_events()
         return None
 
     def get_last_ts(self, **kwargs) -> tuple[ts.TimeStep | ts.TimeRange, ts.TimeStep | None]:

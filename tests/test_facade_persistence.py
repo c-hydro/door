@@ -87,7 +87,10 @@ def test_get_data_uses_fetch_result_and_returns_none(monkeypatch):
     returned = facade.get_data(_time_range())
 
     assert returned is None
-    assert calls == [(result, destination, None)]
+    assert len(calls) == 1
+    assert calls[0][0] is result
+    assert calls[0][1]._destination is destination
+    assert calls[0][2] is None
 
 
 def test_absence_only_result_makes_no_writes():
