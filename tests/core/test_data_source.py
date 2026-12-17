@@ -1,6 +1,7 @@
 """Synthetic contract tests for monitoring and forecast data sources."""
 
 import datetime as dt
+import logging
 
 import pytest
 from d3tools.spatial import BoundingBox
@@ -155,6 +156,40 @@ def _forecast_request() -> DownloadRequest:
 
 class TestDataSourceBoundary:
     """Test common validation and provider lifecycle behavior."""
+
+    def test_get_data_logs_resolved_request_and_saved_item(self, caplog):
+        caplog.set_level(logging.INFO, logger="door.synthetic-monitoring")
+        source = _SyntheticMonitoringSource()
+
+        assert source.get_data(_monitoring_request(), _Destination()) is None
+
+        assert "Getting data:\n  source: synthetic-monitoring" in caplog.text
+        assert "  product: analysis" in caplog.text
+        assert "  variables: ('rain',)" in caplog.text
+        assert "Data for 2024-01-01 [publication_state=final] saved" in caplog.text
+
+    def test_direct_fetch_remains_silent(self, caplog):
+        caplog.set_level(logging.DEBUG, logger="door.synthetic-monitoring")
+        result = _SyntheticMonitoringSource().fetch(_monitoring_request())
+
+        with result:
+            list(result)
+
+        assert caplog.records == []
+
+    def test_get_data_logs_provider_failure_and_preserves_exception(self, caplog):
+        caplog.set_level(logging.DEBUG, logger="door.synthetic-monitoring")
+        source = _SyntheticMonitoringSource(
+            error=TransportError("failed https://user:pass@example.test/a?token=hidden")
+        )
+
+        with pytest.raises(TransportError, match="failed"):
+            source.get_data(_monitoring_request(), _Destination())
+
+        assert "Could not get requested data" in caplog.text
+        assert "TransportError" in caplog.text
+        assert "user:pass" not in caplog.text
+        assert "hidden" not in caplog.text
 
     def test_capabilities_are_available_without_adapter_construction(self):
         assert (

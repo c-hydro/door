@@ -1,6 +1,7 @@
 """Synthetic end-to-end coverage for the supported d3tools workflow shape."""
 
 import datetime as dt
+import logging
 
 from d3tools.config.parsers import workflow_section_from_config
 from d3tools.config.workflow_section import WorkflowSection
@@ -71,7 +72,11 @@ class _SyntheticWorkflowSource(DataSource):
         }
 
 
-def test_supported_json_shape_constructs_executes_persists_and_cleans(monkeypatch):
+def test_supported_json_shape_constructs_executes_persists_and_cleans(
+    monkeypatch,
+    caplog,
+):
+    caplog.set_level(logging.INFO, logger="door.DOOR_Downloader")
     registry = DataSourceRegistry()
     registry.register("PHASE2-SYNTHETIC", lambda: _SyntheticWorkflowSource)
     monkeypatch.setattr(DOORDownloader, "_new_contract_registry", registry)
@@ -124,5 +129,13 @@ def test_supported_json_shape_constructs_executes_persists_and_cleans(monkeypatc
     assert write_options["version"] == "v1"
     assert write_options["metadata"] == {"synthetic": True}
     assert payload.closed
+
+    assert "Getting data:\n  source: PHASE2-SYNTHETIC" in caplog.text
+    assert "  product: analysis" in caplog.text
+    assert "  temporal frequency: d" in caplog.text
+    assert "  variables: ('rain',)" in caplog.text
+    assert "'rain': ('sum',)" in caplog.text
+    assert "  options: {'timeout': 30}" in caplog.text
+    assert "Data for 2024-01-01 saved" in caplog.text
 
     assert downloader.get_data(time_range) is None

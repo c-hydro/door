@@ -26,6 +26,7 @@ from door.core import (
     DownloadRequest,
     OptionCapability,
     ProductCapabilities,
+    ProgressEvent,
     PublicationState,
     QualifierCapability,
     RequestValidationError,
@@ -178,6 +179,32 @@ class CHIRPSDataSource(DataSource):
                     )
                     continue
                 data, publication_state, urls = retrieved
+                if publication_state is PublicationState.PRELIMINARY:
+                    context.emit(
+                        ProgressEvent(
+                            code="preliminary_fallback_selected",
+                            message=(
+                                "Selected preliminary CHIRPS assets after final data "
+                                "was unavailable"
+                            ),
+                            scope={
+                                "valid_time": timestep,
+                                "publication_state": publication_state.value,
+                                "source_path": urls,
+                            },
+                        )
+                    )
+                context.emit(
+                    ProgressEvent(
+                        code="assets_retrieved",
+                        message="Retrieved CHIRPS source assets",
+                        scope={
+                            "valid_time": timestep,
+                            "publication_state": publication_state.value,
+                            "source_path": urls,
+                        },
+                    )
+                )
                 metadata = {
                     "valid_time": timestep,
                     "publication_state": publication_state,

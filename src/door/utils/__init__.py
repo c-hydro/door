@@ -4,9 +4,9 @@ from .archives import decompress_bz2, decompress_gzip, safe_extract_tar, safe_ex
 from .credentials import CredentialResolver, Credentials
 from .ftp import FTPTransport
 from .http import HTTPTransport
+from .io import open_netcdf, open_raster
 from .processes import CommandResult, run_command
 from .retry import RetryPolicy
-from .io import open_netcdf, open_raster
 
 __all__ = [
     "CommandResult",

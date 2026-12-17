@@ -159,12 +159,54 @@ def test_fetch_reuses_one_transport_and_builds_items(monkeypatch):
     assert len(calls) == 2
     assert all(call[0] is transports[0] for call in calls)
     assert len(items) == 2
+    assert [event.code for event in result.events] == [
+        "assets_retrieved",
+        "assets_retrieved",
+    ]
+    assert all(event.scope["publication_state"] == "final" for event in result.events)
     assert items[0].identity.source == "CHIRPS"
     assert items[0].identity.variables == ("precipitation",)
     assert items[0].identity.publication_state is PublicationState.FINAL
     assert items[0].identity.qualifiers == {"daily_disaggregation": "sat"}
     assert nodata_is_nan
     assert provider_url.endswith("2023.01.01.cog")
+
+
+def test_fetch_reports_preliminary_fallback_before_retrieval(monkeypatch):
+    class FakeTransport:
+        def __init__(self, host):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+    data = xr.DataArray(
+        [[[1.0]]],
+        dims=("band", "y", "x"),
+        coords={"band": [1], "y": [40.0], "x": [9.0]},
+    ).rio.write_crs("EPSG:4326")
+    source_path = "ftp://example.test/preliminary.tif"
+    monkeypatch.setattr("door.sources.chirps.FTPTransport", FakeTransport)
+    monkeypatch.setattr(
+        "door.sources.chirps._retrieve_data",
+        lambda *args: (data, PublicationState.PRELIMINARY, (source_path,)),
+    )
+    result = CHIRPSDataSource().fetch(
+        _request(frequency="daily", start=dt.datetime(2023, 1, 1))
+    )
+
+    with result:
+        assert len(list(result)) == 1
+
+    assert [event.code for event in result.events] == [
+        "preliminary_fallback_selected",
+        "assets_retrieved",
+    ]
+    assert all(event.scope["valid_time"] == Day(2023, 1) for event in result.events)
+    assert all(event.scope["source_path"] == (source_path,) for event in result.events)
 
 
 def test_fetch_records_not_published_without_hiding_other_timesteps(monkeypatch):

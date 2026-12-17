@@ -35,6 +35,24 @@ with downloader.fetch(time_range) as result:
         inspect(item.payload, item.identity, item.metadata)
 ```
 
+Direct callers can observe structured events as they occur by registering before the
+result is entered:
+
+```python
+result = downloader.fetch(time_range)
+result.add_event_observer(lambda event: report_progress(event.code, event.scope))
+with result:
+    for item in result:
+        inspect(item.payload)
+```
+
+Registration synchronously replays events already present on a new result. Later
+events are retained in `result.events` before observers receive them, in registration
+order. The same observer object cannot be registered twice, and registration closes
+when result consumption begins. Observer failures propagate, mark the result failed,
+and follow the normal result cleanup path. Observer callbacks are synchronous and the
+first version provides no thread-safety guarantee.
+
 Expected provider absence is recorded in `result.events` and yields no item. Provider,
 authentication, transport, decoding, and validation failures raise their typed errors;
 they are not converted to absence.
@@ -50,11 +68,27 @@ returned = downloader.get_data(time_range)
 assert returned is None
 ```
 
-`get_data()` calls the same `fetch()` method and passes its result to
-`save_to_d3dataset()`. The persistence function maps item identity to destination tags,
-writes each payload, and owns result and payload cleanup. A custom mapper may be passed
-as `mapper=` during facade construction. Persistence failures expose their partial
-`PersistenceReport`; provider failures remain provider failures.
+`get_data()` uses the same resolved request and provider result path as `fetch()`, then
+passes that result to `save_to_d3dataset()`. The persistence function maps item identity
+to destination tags, writes each payload, and owns result and payload cleanup. A custom
+mapper may be passed as `mapper=` during facade construction. Persistence failures
+expose their partial `PersistenceReport`; provider failures remain provider failures.
+
+Unlike the caller-owned `fetch()` operation, `get_data()` reports operational progress
+through the standard `door` logger hierarchy. At the start it logs the complete resolved
+request over several lines, making source defaults for product, frequency, variables,
+aggregations, qualifiers, and options visible. Credential-like option values and
+sensitive URL components are redacted. Each successful destination write is logged as
+saved. Per-item messages repeat a variable, aggregation, publication state, or forecast
+identity only when that field is needed to distinguish outputs from the request.
+
+Structured progress events are logged at info level as they occur; absence and
+provider-warning events are logged at warning level. Each message uses the most
+specific timestep, variable, aggregation, and other identity present in its scope.
+Debug logging adds sanitized event or failure detail. Provider and persistence
+failures are logged with the most specific established identity and still propagate
+unchanged. Direct `fetch()` calls remain silent; inspect `result.events` when consuming
+results directly, or explicitly register an observer.
 
 `get_last_ts()` performs live source availability discovery before comparing it with
 destination completeness. The facade builds a placeholder request containing all

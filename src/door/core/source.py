@@ -1,5 +1,6 @@
 """Data-source boundary for the core download contract."""
 
+import logging
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping
 from typing import Any, ClassVar
@@ -7,6 +8,7 @@ from typing import Any, ClassVar
 from d3tools.data import Dataset
 from d3tools.timestepping import TimeRange, TimeStep
 
+from ._download_logging import DownloadLogObserver, log_request
 from .capabilities import SourceCapabilities, TimeModel
 from .errors import ConfigurationError, DataValidationError
 from .items import (
@@ -74,9 +76,12 @@ class DataSource(ABC):
             Provider work is lazy. Provider and content failures are raised later when
             the returned result is entered and iterated.
         """
-        request = self.resolve_request(request)
-
-        return DownloadResult(lambda context: self._build_items(request, context))
+        resolved_request = self.resolve_request(request)
+        result = DownloadResult(
+            lambda context: self._build_items(resolved_request, context)
+        )
+        result._resolved_request = resolved_request
+        return result
 
     def resolve_request(self, request: DownloadRequest) -> DownloadRequest:
         """Materialize source defaults and validate a request.
@@ -126,8 +131,25 @@ class DataSource(ABC):
             ProviderError: If provider access, transport, or content processing fails.
             PersistenceError: If item mapping, writing, or payload cleanup fails.
         """
+        capabilities = self.source_capabilities()
+        logger = logging.getLogger(f"door.{capabilities.source}")
         result = self.fetch(request)
-        save_to_d3dataset(result, destination, mapper)
+        resolved_request = getattr(result, "_resolved_request", None)
+        if resolved_request is None:
+            resolved_request = self.resolve_request(request)
+        log_request(logger, resolved_request, capabilities=capabilities)
+        observer = DownloadLogObserver(
+            destination,
+            resolved_request,
+            capabilities,
+            logger,
+        )
+        result.add_event_observer(observer)
+        try:
+            save_to_d3dataset(result, observer, mapper)
+        except Exception as error:
+            observer.log_failure(error)
+            raise
         return None
 
     def get_last_published_ts(self, request: DownloadRequest) -> TimeStep | TimeRange:

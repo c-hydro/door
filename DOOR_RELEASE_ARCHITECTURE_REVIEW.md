@@ -1,5 +1,11 @@
 # DOOR repository, architecture, and release-readiness review
 
+> **Historical review.** This document preserves the evidence and decisions that began
+> the DOOR 3 restructuring. Its branch descriptions, test counts, phase status, and
+> next-step statements are snapshots and are not current work instructions. Start with
+> [`ARCHITECTURE.md`](ARCHITECTURE.md) for current boundaries and
+> [`MIGRATION.md`](MIGRATION.md) for current source status.
+
 Date: 2026-12-07
 
 ## Executive conclusion

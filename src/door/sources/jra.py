@@ -21,7 +21,6 @@ from door.core import (
     CredentialMechanism,
     DataSource,
     DataValidationError,
-    DecodeError,
     DownloadContext,
     DownloadRequest,
     ProductCapabilities,
@@ -30,7 +29,6 @@ from door.core import (
     SupportStatus,
     TemporalCapabilities,
     TimeModel,
-    TransportError,
 )
 from door.utils import HTTPTransport
 from door.utils.io import open_netcdf

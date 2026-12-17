@@ -1,5 +1,10 @@
 # Phase 2 implementation status
 
+> **Historical phase record.** This note describes the state when Phase 2 closed. Its
+> test counts and next-step statements have been superseded. See
+> [`ARCHITECTURE.md`](../../ARCHITECTURE.md) and
+> [`MIGRATION.md`](../../MIGRATION.md) for current guidance.
+
 The request and capability terminology in this status was revised on 2026-12-14:
 explicit `TemporalCapabilities` and `SpatialCapabilities` replace the former delivery
 representation container. The facade now exposes temporal frequency and aggregations
