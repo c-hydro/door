@@ -9,6 +9,10 @@ The 3.0 line is currently an alpha replacement for the legacy script collection.
 provider-independent contracts in `door.core` are implemented and tested, but legacy
 provider classes are not automatically considered stable or supported.
 
+Maintainers should start with [the architecture map](ARCHITECTURE.md) and
+[source migration status](MIGRATION.md). Historical restructuring reviews and phase
+notes are retained as evidence, not as current work instructions.
+
 ## Installation
 
 Install the provider-independent package with:

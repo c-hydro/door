@@ -1,5 +1,10 @@
 # Phase 1C implementation status
 
+> **Historical phase record.** This note describes the state when Phase 1C closed. Its
+> test counts and next-step statements have been superseded. See
+> [`ARCHITECTURE.md`](../../ARCHITECTURE.md) and
+> [`MIGRATION.md`](../../MIGRATION.md) for current guidance.
+
 Last updated: 2026-12-09
 
 Phase 1C implementation is complete on `architecture_restructure`. This note records the
