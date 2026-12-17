@@ -6,10 +6,11 @@
   behaviour; do not present untested intent as a guarantee.
 - Read `ARCHITECTURE.md` for architectural, public-API, workflow, forecast,
   dependency, persistence, or compatibility work.
-- For any request to implement, fix, refactor, or migrate behavior, use the user-level
-  `develop-change` skill and the repository contract in `DEVELOPMENT.md`.
-- For provider creation or migration, also use the repository `migrate-door-source`
-  skill. The detailed maintainer contract is
+- For implementation work, inspect current behavior before resolving requirements,
+  agree on material product and compatibility decisions before editing, and verify the
+  completed change against its acceptance criteria.
+- For provider creation or migration, use the repository `migrate-door-source` skill.
+  The detailed maintainer contract is
   `docs/tools/source-development.md`.
 - `DOOR_RELEASE_ARCHITECTURE_REVIEW.md` and phase records under `docs/notes/` are
   historical evidence. Do not treat their progress statements or next steps as current;

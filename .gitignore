@@ -43,3 +43,5 @@ output/*
 
 # remove old tests
 _old_tests/*
+
+DEVELOPMENT.md

@@ -1,19 +1,43 @@
 ---
 name: migrate-door-source
-description: Migrate or create a provider-backed DOOR DataSource from requirements through a merge-ready task branch. Use when the user asks to migrate, add, replace, or substantially revise a DOOR provider source; combine with the user-level develop-change workflow for requirements, branching, planning, review, commits, and handoff.
+description: Migrate or create a provider-backed DOOR DataSource from requirements through a reviewed, tested task branch. Use when the user asks to migrate, add, replace, or substantially revise a DOOR provider source.
 ---
 
 # Migrate a DOOR source
 
-Use the user-level `develop-change` skill for the task lifecycle. Follow `AGENTS.md` and
-`DEVELOPMENT.md`, then read `ARCHITECTURE.md`, `MIGRATION.md`, and
-`docs/tools/source-development.md`. This skill adds provider-specific investigation,
-requirements, implementation, and acceptance criteria; it does not replace the generic
-approval, branching, verification, or handoff workflow.
+Follow `AGENTS.md`, then read `ARCHITECTURE.md`, `MIGRATION.md`, and
+`docs/tools/source-development.md`. If a user-level development workflow is available,
+use it for generic requirements, branching, review, commits, and handoff; this skill is
+self-contained when no such workflow is installed.
 
 Build against current contracts in `src/door/core/`. Do not infer the API solely from
 existing providers. Use `src/door/sources/_new_source_template.py` as a starting point
 and remove instructional material and unsupported example capabilities.
+
+## Run the task lifecycle
+
+Perform read-only preflight before switching branches or editing: inspect the worktree,
+current branch, likely integration base, legacy source, active tests, examples, and
+current migration state. Preserve unrelated changes and stop if the correct branch base
+or safe handling of existing work is ambiguous.
+
+After investigating available evidence, ask one organized set of questions for the
+remaining provider and compatibility decisions. Summarize the agreed outcome, observed
+and required behavior, compatibility constraints, non-goals, acceptance criteria, and
+assumptions. Obtain approval before implementing a provider migration.
+
+Create a descriptive task branch from the agreed integration base only after the
+contract is understood. Propose an independently verifiable implementation plan covering
+the seams below and obtain approval before editing. A request to take the migration
+through a merge-ready branch authorizes local task-branch commits; it does not authorize
+pushing, merging, publishing, deleting branches, or rewriting history.
+
+Implement the approved scope with focused tests. Review the complete branch diff against
+the contract, run the repository's full offline checks and any source-specific release
+gates, and correct failures caused by the task. Commit reviewable, passing units. The
+handoff must name the branch and base, commits, behavior and compatibility impact, exact
+checks, omissions, risks, and whether the branch is locally merge-ready. Never claim
+remote CI or live checks passed unless they actually ran.
 
 ## Establish the provider contract
 
