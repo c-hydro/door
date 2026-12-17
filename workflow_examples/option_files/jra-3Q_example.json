@@ -1,7 +1,7 @@
 {
     "TAGS":{
         "source"   : "JRA",
-        "product"  : "JRA-3Q",
+        "product"  : "jra-3q",
         "prod_name": "{source}-{product}"
     },
     "DATASETS":{
@@ -13,15 +13,15 @@
     },
     "DOOR_DOWNLOADER" : {
         "source"    : "{source}",
-        "product"   : "{product}",
+        "product"   : "jra-3q",
 
         "destination" : "{DATASETS.destination}",
         "bounds" : [8, 38.5, 10, 41.5],
-        "options" : {
-            "freq" : "d",
-            "variables" : ["precipitation", "temperature"],
-            "agg_method" : ["sum", ["min", "max", "mean"]],
-            "resolution" : 0.375
+        "temporal_frequency" : "d",
+        "variables" : ["precipitation", "temperature"],
+        "aggregations" : {
+            "precipitation" : "sum",
+            "temperature" : ["min", "max", "mean"]
         }
     }
 }

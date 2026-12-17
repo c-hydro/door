@@ -25,7 +25,6 @@ EXPECTED_SOURCES = (
     "HSAF",
     "ICON",
     "JAXA",
-    "JRA",
     "LSA-SAF",
     "MERRA2",
     "MODIS",
@@ -90,7 +89,7 @@ def test_package_source_discovery_includes_migrated_and_legacy_sources():
     import door
 
     assert door.available_sources()[0] == "CHIRPS"
-    assert set(door.available_sources()) == {"CHIRPS", *EXPECTED_SOURCES}
+    assert set(door.available_sources()) == {"CHIRPS", "JRA", *EXPECTED_SOURCES}
 
 
 def test_legacy_sources_module_preserves_lazy_class_export():

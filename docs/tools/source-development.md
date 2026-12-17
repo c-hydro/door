@@ -159,6 +159,18 @@ for the complete request. Remote COGs are read directly; TIFFs are downloaded in
 item-scoped temporary directory beneath the result workspace and removed after loading.
 All outputs replace provider nodata `-9999` with `NaN`.
 
+## What JRA establishes
+
+JRA-3Q demonstrates provider retrieval units that are broader than output items. The
+source groups aligned daily, dekadal, or monthly timesteps by month, opens each selected
+variable's monthly OPeNDAP dataset once, and derives all requested aggregations before
+closing it. Multi-method requests therefore do not repeat provider retrieval.
+
+Request aggregation values are normalized to ordered tuples. Each yielded item must
+still identify one concrete aggregation per contained variable so destination mapping
+remains unambiguous. The core rejects a source output that inherits an unresolved
+multi-method request identity.
+
 ## Migrate a legacy source
 
 Migration is an implementation replacement, not a subclass refactor. Keep the legacy
@@ -189,9 +201,14 @@ source working until the new source passes its complete test boundary.
 10. Update `door.available_sources()`, examples, supported-source documentation, health
     policy, and optional dependencies as needed.
 
+
 Configuration translation is deliberately not part of source registration. Translate
 legacy product names or reshape fields explicitly before facade construction; do not
 hide those changes inside provider retrieval.
+Do not hide legacy product names or field reshaping inside provider retrieval. JRA
+provides a separately callable translator as a migration aid, but registry routing does
+not invoke it automatically. This keeps conversion explicit and lets callers inspect
+or persist the modern configuration before using it.
 
 ## Source-development starters
 
@@ -247,15 +264,29 @@ Every stable migrated source must be listed in
 normal CI suite runs that test. Marking capabilities `STABLE` before adding the entry
 causes the gate to fail.
 
-Real-provider checks belong under `tests/live` and must be opt-in. The CHIRPS health
-check covers finalized `sat` and `rnl` daily COGs, the finalized pentad pair used for a
-dekad, and a finalized monthly COG. It discovers and decodes the newest preliminary
-daily TIFF, complete preliminary pentad pair, and preliminary monthly TIFF. It also
-checks both preliminary-enabled and final-only `get_last_published_ts()` behavior.
-`.github/workflows/source-health.yml` runs it every Monday and Thursday and supports
-manual dispatch. A failure fails the workflow and creates or updates the open `CHIRPS
-source health check failed` issue. A live failure is an investigation signal; it must
-not automatically retire or downgrade the source.
+Real-provider checks belong under `tests/live` and must be opt-in. Their scope is
+deliberately narrower than offline source tests:
+
+- discover current availability for every product, variable, qualifier, publication
+  stream, or distinct provider asset/format family used by the downloader;
+- open the latest advertised asset for each stream and verify reachability plus the
+  expected external format or schema, such as required variables, dimensions, archive
+  members, bands, or tabular columns; and
+- retrieve only the minimum data or metadata needed to detect provider path, catalogue,
+  authentication, and format changes.
+
+Do not use live tests for transformation, aggregation, spatial selection, nodata and
+scaling, missing-data policy, retry behavior, events, resource cleanup, item identity,
+or persistence. Cover those contracts in ordinary CI with mocked transports and small
+synthetic or recorded fixtures. Do not treat historical provider assets as permanent
+regression fixtures when an equivalent offline fixture can establish the behavior.
+
+`.github/workflows/source-health.yml` runs provider health checks every Monday and
+Thursday and supports manual dispatch. CHIRPS checks each provider stream and asset
+family it consumes. JRA discovers and opens the newest monthly precipitation and
+temperature assets. A failure fails the relevant job and creates or updates its
+source-specific issue. A live failure is an investigation signal; it must not
+automatically retire or downgrade the source.
 
 Before changing a source to `stable`, also provide the ownership, source documentation,
 mocked provider tests, fixture decode tests, and explicit live smoke-test policy required

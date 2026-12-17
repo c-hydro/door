@@ -7,11 +7,22 @@ def _load_chirps():
     return CHIRPSDataSource
 
 
+def _load_jra():
+    from .jra import JRADataSource
+
+    return JRADataSource
+
+
 def register_builtin_sources() -> None:
     """Register built-in migrated sources without importing provider modules."""
-    if "CHIRPS" in data_source_registry.available_sources():
-        return
-    data_source_registry.register(
-        "CHIRPS",
-        _load_chirps,
-    )
+    available = data_source_registry.available_sources()
+    if "CHIRPS" not in available:
+        data_source_registry.register(
+            "CHIRPS",
+            _load_chirps,
+        )
+    if "JRA" not in available:
+        data_source_registry.register(
+            "JRA",
+            _load_jra,
+        )

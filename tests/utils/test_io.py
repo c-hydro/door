@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import requests
 import rioxarray
 import xarray as xr
 from d3tools.spatial import BoundingBox
@@ -16,7 +17,58 @@ from door.core import (
     DecodeError,
     TransportError,
 )
-from door.utils.io import open_raster, set_raster_nodata
+from door.utils.io import open_netcdf, open_raster, set_raster_nodata
+
+
+def test_open_netcdf_returns_caller_owned_dataset(monkeypatch):
+    expected = xr.Dataset({"value": ("x", [1.0])})
+    calls = []
+
+    def open_dataset(source, *, engine, **kwargs):
+        calls.append((source, engine, kwargs))
+        return expected
+
+    monkeypatch.setattr(xr, "open_dataset", open_dataset)
+
+    result = open_netcdf("dap2://provider.example/data.nc", engine="pydap")
+
+    assert result is expected
+    assert calls == [("dap2://provider.example/data.nc", "pydap", {})]
+
+
+@pytest.mark.parametrize(
+    ("error", "expected_error"),
+    [
+        (requests.HTTPError(response=requests.Response()), TransportError),
+        (requests.ConnectionError("offline"), TransportError),
+        (ValueError("invalid"), DecodeError),
+    ],
+)
+def test_open_netcdf_translates_backend_errors(monkeypatch, error, expected_error):
+    def fail(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(xr, "open_dataset", fail)
+
+    with pytest.raises(expected_error, match="JRA asset"):
+        open_netcdf(
+            "dap2://provider.example/data.nc",
+            engine="pydap",
+            source_name="JRA",
+        )
+
+
+def test_open_netcdf_translates_not_found(monkeypatch):
+    response = requests.Response()
+    response.status_code = 404
+
+    def fail(*args, **kwargs):
+        raise requests.HTTPError(response=response)
+
+    monkeypatch.setattr(xr, "open_dataset", fail)
+
+    with pytest.raises(AssetNotPublished):
+        open_netcdf("dap2://provider.example/missing.nc", engine="pydap")
 
 
 def _write_raster(path: Path) -> xr.DataArray:
