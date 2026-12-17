@@ -67,11 +67,6 @@ _SOURCE_SPECS = {
     "VIIRS": _SourceSpec(
         "door.legacy_sources.earthdata.viirsmodis_downloader", "VIIRSDownloader", "earthdata-hdf"
     ),
-    "ecmwf-opendata": _SourceSpec(
-        "door.legacy_sources.ecmwf_opendata.ecmwf_opendata_downloader",
-        "ECMWFOpenDataDownloader",
-        "forecast-grib",
-    ),
 }
 
 _SOURCE_NAMES = {name.casefold(): name for name in _SOURCE_SPECS}

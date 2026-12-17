@@ -30,7 +30,6 @@ EXPECTED_SOURCES = (
     "MODIS",
     "NOAA",
     "VIIRS",
-    "ecmwf-opendata",
 )
 
 
@@ -61,6 +60,32 @@ def test_import_door_does_not_import_provider_modules():
     assert completed.stdout.strip() == "False"
 
 
+def test_import_door_keeps_ecmwf_adapter_and_optional_sdk_lazy():
+    repository = Path(__file__).resolve().parents[1]
+    environment = os.environ.copy()
+    environment["PYTHONPATH"] = str(repository / "src")
+    command = [
+        sys.executable,
+        "-c",
+        (
+            "import sys; import door; "
+            "print('door.sources.ecmwf_opendata' in sys.modules, "
+            "'ecmwf.opendata' in sys.modules)"
+        ),
+    ]
+
+    completed = subprocess.run(
+        command,
+        cwd=repository,
+        env=environment,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert completed.stdout.strip() == "False False"
+
+
 def test_registry_preserves_all_legacy_source_keys():
     assert available_sources() == EXPECTED_SOURCES
 
@@ -89,7 +114,12 @@ def test_package_source_discovery_includes_migrated_and_legacy_sources():
     import door
 
     assert door.available_sources()[0] == "CHIRPS"
-    assert set(door.available_sources()) == {"CHIRPS", "JRA", *EXPECTED_SOURCES}
+    assert set(door.available_sources()) == {
+        "CHIRPS",
+        "JRA",
+        "ecmwf-opendata",
+        *EXPECTED_SOURCES,
+    }
 
 
 def test_legacy_sources_module_preserves_lazy_class_export():

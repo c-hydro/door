@@ -1,0 +1,461 @@
+"""ECMWF Open Data IFS control forecast source."""
+
+from __future__ import annotations
+
+import datetime as dt
+from collections.abc import Iterable, Mapping, Sequence
+from contextlib import closing
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import requests
+import xarray as xr
+from d3tools.spatial import BoundingBox
+from d3tools.timestepping import Hour, TimeRange, TimeStep
+
+from door.core import (
+    AbsenceEvent,
+    AbsenceReason,
+    AssetNotPublished,
+    CredentialMechanism,
+    DataSource,
+    DataValidationError,
+    DecodeError,
+    DownloadContext,
+    DownloadRequest,
+    EnsembleIdentity,
+    OptionCapability,
+    ProductCapabilities,
+    RequestValidationError,
+    SourceCapabilities,
+    SpatialCapabilities,
+    SupportStatus,
+    TemporalCapabilities,
+    TimeModel,
+    TransportError,
+)
+
+_PRODUCT = "ifs-control"
+_MODEL = "ifs"
+_RESOLUTION = "0p25"
+_RESOLUTION_DEGREES = 0.25
+_STREAM = "oper"
+_FORECAST_TYPE = "fc"
+_ISSUE_HOURS = (0, 6, 12, 18)
+_STEP_HOURS = 3
+_DEFAULT_MAX_LEAD_HOURS = 144
+_SHORT_CYCLE_MAX_LEAD_HOURS = 90
+_CLIENT_MAXIMUM_RETRIES = 3
+_CLIENT_RETRY_AFTER_SECONDS = 5
+_HTTP_TIMEOUT_SECONDS = 60
+
+
+@dataclass(frozen=True, slots=True)
+class _Variable:
+    """Map one public variable to ECMWF and cfgrib names."""
+
+    parameter: str
+    decoded_name: str
+
+
+_VARIABLES = {
+    "windspeed_10m_x": _Variable(parameter="10u", decoded_name="u10"),
+    "windspeed_10m_y": _Variable(parameter="10v", decoded_name="v10"),
+}
+
+
+class ECMWFOpenDataSource(DataSource):
+    """Retrieve deterministic IFS control runs from ECMWF Open Data.
+
+    The supported result contract is direct :meth:`fetch` consumption. Each item
+    contains one requested variable and all three-hourly valid times for one issue.
+    Forecast persistence through :meth:`get_data` is not supported.
+    """
+
+    capabilities = SourceCapabilities(
+        source="ecmwf-opendata",
+        status=SupportStatus.EXPERIMENTAL,
+        time_model=TimeModel.FORECAST,
+        credential_mechanisms=(CredentialMechanism.NONE,),
+        optional_dependency_group="forecast-grib",
+        options=(
+            OptionCapability(
+                name="max_lead_hours",
+                value_type=int,
+                default=_DEFAULT_MAX_LEAD_HOURS,
+            ),
+        ),
+        products=(
+            ProductCapabilities(
+                name=_PRODUCT,
+                default=True,
+                variables=tuple(_VARIABLES),
+                temporal=TemporalCapabilities(frequencies=()),
+                spatial=SpatialCapabilities(
+                    coverage=BoundingBox(-180, -90, 180, 90),
+                    coordinate_reference_systems=("EPSG:4326",),
+                    resolutions=(_RESOLUTION_DEGREES,),
+                ),
+            ),
+        ),
+    )
+
+    def _resolve_request(self, request: DownloadRequest) -> DownloadRequest:
+        """Validate ECMWF issue selection and forecast-horizon controls."""
+        if request.time.start.tzinfo is not None or request.time.end.tzinfo is not None:
+            raise RequestValidationError(
+                "ECMWF issue times must be timezone-naive UTC datetimes"
+            )
+        max_lead_hours = request.options["max_lead_hours"]
+        if (
+            type(max_lead_hours) is not int
+            or max_lead_hours <= 0
+            or max_lead_hours > _DEFAULT_MAX_LEAD_HOURS
+            or max_lead_hours % _STEP_HOURS
+        ):
+            raise RequestValidationError(
+                "'max_lead_hours' must be a positive multiple of 3 no greater than 144"
+            )
+        if not _issue_times(request.time):
+            raise RequestValidationError(
+                "requested time range contains no ECMWF 00/06/12/18 UTC issue"
+            )
+        return request
+
+    def _fetch_data(
+        self,
+        request: DownloadRequest,
+        context: DownloadContext,
+    ) -> Iterable[tuple[xr.DataArray, Mapping[str, Any]]]:
+        """Yield one normalized forecast-run array per issue and variable.
+
+        Args:
+            request: Resolved IFS control request whose time selects issue cycles.
+            context: Result-owned event and workspace interface.
+
+        Yields:
+            Loaded arrays with complete forecast identity and ECMWF provenance.
+
+        Raises:
+            TransportError: If ECMWF cannot be reached after bounded retries.
+            DecodeError: If a staged GRIB cannot be decoded.
+            DataValidationError: If decoded content is incomplete or malformed.
+        """
+        client = _make_client()
+        try:
+            for issue_time in _issue_times(request.time):
+                steps = _lead_hours(issue_time, request.options["max_lead_hours"])
+                target = context.workspace / f"ifs-control-{issue_time:%Y%m%d%H}.grib2"
+                provider_request = _provider_request(request.variables, issue_time, steps)
+                try:
+                    retrieval = _retrieve_issue(client, provider_request, target)
+                except AssetNotPublished:
+                    context.emit(
+                        AbsenceEvent(
+                            reason=AbsenceReason.NOT_PUBLISHED,
+                            message="ECMWF issue is not available from the rolling archive",
+                            scope={
+                                "issue_time": issue_time,
+                                "variables": request.variables,
+                            },
+                        )
+                    )
+                    continue
+
+                dataset = _open_grib(target)
+                with closing(dataset):
+                    arrays = _normalize_run(
+                        dataset,
+                        request.variables,
+                        issue_time,
+                        steps,
+                        request.bounds,
+                    )
+                provider_urls = _retrieval_urls(retrieval)
+                for variable in request.variables:
+                    specification = _VARIABLES[variable]
+                    yield arrays[variable], {
+                        "variables": (variable,),
+                        "valid_time": TimeRange(
+                            issue_time + dt.timedelta(hours=steps[0]),
+                            issue_time + dt.timedelta(hours=steps[-1]),
+                        ),
+                        "issue_time": issue_time,
+                        "lead_time": dt.timedelta(hours=steps[0]),
+                        "ensemble": EnsembleIdentity(),
+                        "provider_parameter": specification.parameter,
+                        "decoded_field": specification.decoded_name,
+                        "provider_model": _MODEL,
+                        "provider_stream": _STREAM,
+                        "provider_type": _FORECAST_TYPE,
+                        "provider_resolution": _RESOLUTION,
+                        "provider_urls": provider_urls,
+                    }
+        finally:
+            _close_client(client)
+
+    def get_last_published_ts(self, request: DownloadRequest) -> TimeStep:
+        """Return the newest complete issue across long and short IFS cycles.
+
+        Args:
+            request: IFS control request selecting variables and maximum lead.
+
+        Returns:
+            Hour containing the newest complete 00/06/12/18 UTC issue.
+
+        Raises:
+            TransportError: If availability cannot be established.
+        """
+        request = self.resolve_request(request)
+        client = _make_client()
+        try:
+            candidates = [
+                _latest_issue(
+                    client,
+                    request.variables,
+                    issue_hour,
+                    min(
+                        request.options["max_lead_hours"],
+                        _cycle_max_lead_hours(issue_hour),
+                    ),
+                )
+                for issue_hour in _ISSUE_HOURS
+            ]
+        finally:
+            _close_client(client)
+        return Hour.from_date(max(candidates))
+
+
+class _TimeoutSession(requests.Session):
+    """Requests session that applies a timeout when the SDK omits one."""
+
+    def request(self, method, url, **kwargs):
+        """Send one request with the ECMWF adapter's default timeout."""
+        kwargs.setdefault("timeout", _HTTP_TIMEOUT_SECONDS)
+        return super().request(method, url, **kwargs)
+
+
+def _make_client():
+    """Construct the optional ECMWF client only when provider I/O begins."""
+    try:
+        from ecmwf.opendata import Client
+    except ModuleNotFoundError as error:
+        raise ModuleNotFoundError(
+            "ECMWF Open Data support requires "
+            "'pip install cima-door[forecast-grib]'",
+            name=error.name,
+        ) from error
+
+    client = Client(
+        source="ecmwf",
+        model=_MODEL,
+        resol=_RESOLUTION,
+        preserve_request_order=False,
+        infer_stream_keyword=False,
+        maximum_retries=_CLIENT_MAXIMUM_RETRIES,
+        retry_after=_CLIENT_RETRY_AFTER_SECONDS,
+    )
+    old_session = client.session
+    client.session = _TimeoutSession()
+    old_session.close()
+    return client
+
+
+def _close_client(client) -> None:
+    """Close the SDK HTTP session when present."""
+    session = getattr(client, "session", None)
+    close = getattr(session, "close", None)
+    if close is not None:
+        close()
+
+
+def _issue_times(time_range: TimeRange) -> tuple[dt.datetime, ...]:
+    """Return supported issue datetimes within an inclusive range."""
+    current_date = time_range.start.date()
+    final_date = time_range.end.date()
+    issues = []
+    while current_date <= final_date:
+        for hour in _ISSUE_HOURS:
+            issue = dt.datetime.combine(current_date, dt.time(hour))
+            if time_range.start <= issue <= time_range.end:
+                issues.append(issue)
+        current_date += dt.timedelta(days=1)
+    return tuple(issues)
+
+
+def _cycle_max_lead_hours(issue_hour: int) -> int:
+    """Return the supported initial horizon for one IFS issue hour."""
+    return (
+        _DEFAULT_MAX_LEAD_HOURS
+        if issue_hour in (0, 12)
+        else _SHORT_CYCLE_MAX_LEAD_HOURS
+    )
+
+
+def _lead_hours(issue_time: dt.datetime, requested_max: int) -> tuple[int, ...]:
+    """Return the complete three-hour lead sequence for one issue."""
+    maximum = min(requested_max, _cycle_max_lead_hours(issue_time.hour))
+    return tuple(range(_STEP_HOURS, maximum + 1, _STEP_HOURS))
+
+
+def _provider_request(
+    variables: Sequence[str],
+    issue_time: dt.datetime,
+    steps: Sequence[int],
+) -> Mapping[str, Any]:
+    """Build the ECMWF SDK request for one issue retrieval unit."""
+    return {
+        "date": issue_time.strftime("%Y%m%d"),
+        "time": issue_time.hour,
+        "stream": _STREAM,
+        "type": _FORECAST_TYPE,
+        "step": list(steps),
+        "param": [_VARIABLES[variable].parameter for variable in variables],
+    }
+
+
+def _retrieve_issue(client, request: Mapping[str, Any], target: Path):
+    """Retrieve one issue and translate SDK transport failures."""
+    try:
+        return client.retrieve(request=request, target=str(target))
+    except requests.HTTPError as error:
+        if error.response is not None and error.response.status_code == 404:
+            raise AssetNotPublished("ECMWF issue is not published") from error
+        raise TransportError("unable to retrieve ECMWF issue") from error
+    except requests.RequestException as error:
+        raise TransportError("unable to retrieve ECMWF issue") from error
+    except OSError as error:
+        raise TransportError("unable to stage ECMWF issue") from error
+    except ValueError as error:
+        raise DataValidationError("ECMWF request did not match expected fields") from error
+
+
+def _open_grib(path: Path) -> xr.Dataset:
+    """Open one staged GRIB without leaving a persistent cfgrib index."""
+    try:
+        return xr.open_dataset(
+            path,
+            engine="cfgrib",
+            backend_kwargs={"indexpath": ""},
+        )
+    except ModuleNotFoundError:
+        raise
+    except Exception as error:
+        raise DecodeError(f"unable to decode ECMWF GRIB: {path.name}") from error
+
+
+def _normalize_run(
+    dataset: xr.Dataset,
+    variables: Sequence[str],
+    issue_time: dt.datetime,
+    steps: Sequence[int],
+    bounds: BoundingBox,
+) -> dict[str, xr.DataArray]:
+    """Validate and detach every requested variable from a decoded run."""
+    expected_times = tuple(
+        issue_time + dt.timedelta(hours=step) for step in steps
+    )
+    normalized = {}
+    for variable in variables:
+        specification = _VARIABLES[variable]
+        if specification.decoded_name not in dataset:
+            raise DataValidationError(
+                f"ECMWF run is missing decoded field '{specification.decoded_name}'"
+            )
+        normalized[variable] = _normalize_array(
+            dataset[specification.decoded_name],
+            variable,
+            expected_times,
+            bounds,
+        )
+    return normalized
+
+
+def _normalize_array(
+    array: xr.DataArray,
+    variable: str,
+    expected_times: Sequence[dt.datetime],
+    bounds: BoundingBox,
+) -> xr.DataArray:
+    """Normalize one cfgrib field into the public array contract."""
+    if "step" in array.dims and "time" in array.coords:
+        array = array.drop_vars("time")
+    rename = {
+        name: canonical
+        for name, canonical in {
+            "step": "time",
+            "latitude": "lat",
+            "longitude": "lon",
+        }.items()
+        if name in array.dims or name in array.coords
+    }
+    array = array.rename(rename)
+    missing_dimensions = {"time", "lat", "lon"}.difference(array.dims)
+    if missing_dimensions:
+        names = ", ".join(sorted(missing_dimensions))
+        raise DataValidationError(f"ECMWF field is missing dimensions: {names}")
+    if array.sizes["time"] != len(expected_times):
+        raise DataValidationError("ECMWF field does not contain every requested lead")
+
+    decoded_times = array.coords.get("valid_time")
+    if decoded_times is not None:
+        actual = tuple(
+            value.astype("datetime64[us]").astype(dt.datetime)
+            for value in decoded_times.values
+        )
+        if actual != tuple(expected_times):
+            raise DataValidationError("ECMWF valid times do not match requested leads")
+
+    array = array.drop_vars(
+        [name for name in ("valid_time", "surface", "heightAboveGround") if name in array.coords],
+        errors="ignore",
+    )
+    array = array.assign_coords(time=list(expected_times))
+    longitude = xr.where(array.lon > 180, array.lon - 360, array.lon)
+    array = array.assign_coords(lon=longitude).sortby("lon").sortby("lat")
+    left, bottom, right, top = bounds.bbox
+    array = array.where(
+        (array.lon >= left)
+        & (array.lon <= right)
+        & (array.lat >= bottom)
+        & (array.lat <= top),
+        drop=True,
+    )
+    if array.sizes["lat"] == 0 or array.sizes["lon"] == 0:
+        raise DataValidationError("ECMWF field does not overlap requested bounds")
+    array = array.transpose("time", "lat", "lon").rename(variable)
+    array.attrs = dict(array.attrs)
+    array.attrs["crs"] = "EPSG:4326"
+    return array.where(array.notnull()).load()
+
+
+def _retrieval_urls(retrieval: object) -> tuple[str, ...]:
+    """Extract public provider URLs from an SDK result when available."""
+    urls = getattr(retrieval, "urls", ())
+    return tuple(value[0] if isinstance(value, tuple) else value for value in urls)
+
+
+def _latest_issue(
+    client,
+    variables: Sequence[str],
+    issue_hour: int,
+    maximum_lead: int,
+) -> dt.datetime:
+    """Discover the newest complete issue for one issue-hour family."""
+    request = {
+        "time": issue_hour,
+        "stream": _STREAM,
+        "type": _FORECAST_TYPE,
+        "step": maximum_lead,
+        "param": [_VARIABLES[variable].parameter for variable in variables],
+    }
+    try:
+        latest = client.latest(request=request)
+    except (requests.RequestException, OSError, ValueError) as error:
+        raise TransportError(
+            f"unable to discover latest ECMWF {issue_hour:02d} UTC issue"
+        ) from error
+    if not isinstance(latest, dt.datetime):
+        raise DataValidationError("ECMWF latest issue is not a datetime")
+    return latest.replace(tzinfo=None)

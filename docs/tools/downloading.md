@@ -168,6 +168,53 @@ Availability discovery reads the THREDDS catalog for each selected variable and 
 the newest complete month common to all selected streams. No credentials are required
 for the current public endpoint.
 
+## ECMWF Open Data forecasts
+
+ECMWF Open Data is registered under source `ecmwf-opendata` with the default product
+`ifs-control`. It retrieves anonymous 0.25-degree IFS control forecasts for
+`windspeed_10m_x` and `windspeed_10m_y`. The request time is an inclusive range of
+forecast issue times, not valid times. Supported issues occur at 00, 06, 12, and 18
+UTC.
+
+```python
+import datetime as dt
+
+from d3tools.timestepping import TimeRange
+from door import DOORDownloader
+
+downloader = DOORDownloader(
+    source="ecmwf-opendata",
+    product="ifs-control",
+    bounds=[8, 38.5, 10, 41.5],
+    options={"max_lead_hours": 144},
+)
+issues = TimeRange(
+    dt.datetime(2026, 12, 17, 0),
+    dt.datetime(2026, 12, 17, 12),
+)
+
+with downloader.fetch(issues) as result:
+    for item in result:
+        use(item.payload, item.identity)
+```
+
+The source downloads all requested variables for one issue together and then yields
+one loaded `xarray.DataArray` per issue and variable. Each array contains every
+three-hourly valid time beginning at lead 3. Runs issued at 00 and 12 UTC extend to the
+requested maximum of 144 hours; 06 and 18 UTC runs are capped at 90 hours. Arrays use
+`time`, `lat`, and `lon` dimensions, ascending coordinates, longitudes from -180 to
+180, and the units supplied by ECMWF.
+
+The Open Data client can remotely select GRIB messages by parameter and step but does
+not implement its `area` post-processing keyword. DOOR therefore downloads the selected
+global fields and crops them locally. The source currently fixes resolution at 0.25
+degrees; 0.1-degree retrieval and a public resolution selector are deferred.
+
+Direct `fetch()` consumption is the supported ECMWF interface. Forecast persistence
+through `get_data()` and d3tools datasets is not supported or covered by this source's
+acceptance tests. The inherited convenience methods remain present, but an apparent
+successful write is not a persistence guarantee.
+
 ## Legacy compatibility
 
 Providers not yet migrated resolve to source-specific `LegacyDownloader` subclasses.

@@ -1,0 +1,368 @@
+"""Offline contract tests for the ECMWF Open Data forecast source."""
+
+import datetime as dt
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import xarray as xr
+from d3tools.spatial import BoundingBox
+from d3tools.timestepping import Hour, TimeRange
+
+from door.core import (
+    AbsenceReason,
+    AssetNotPublished,
+    CredentialMechanism,
+    DataValidationError,
+    DownloadRequest,
+    ForecastDataItem,
+    RequestValidationError,
+    SupportStatus,
+    TimeModel,
+)
+from door.sources import ecmwf_opendata
+from door.sources.ecmwf_opendata import ECMWFOpenDataSource
+
+
+def _request(**overrides):
+    values = {
+        "product": "ifs-control",
+        "variables": ("windspeed_10m_x", "windspeed_10m_y"),
+        "time": TimeRange(
+            dt.datetime(2026, 12, 17),
+            dt.datetime(2026, 12, 17, 6),
+        ),
+        "bounds": BoundingBox(-1, -1, 1, 1),
+    }
+    values.update(overrides)
+    return DownloadRequest(**values)
+
+
+def _decoded_dataset(issue_time, steps, *, include_y=True):
+    valid_times = np.array(
+        [issue_time + dt.timedelta(hours=step) for step in steps],
+        dtype="datetime64[ns]",
+    )
+    coordinates = {
+        "step": np.array(steps, dtype="timedelta64[h]"),
+        "latitude": [1.0, 0.0, -1.0],
+        "longitude": [359.0, 0.0, 1.0],
+        "valid_time": ("step", valid_times),
+    }
+    shape = (len(steps), 3, 3)
+    fields = {
+        "u10": xr.DataArray(
+            np.arange(np.prod(shape), dtype=float).reshape(shape),
+            dims=("step", "latitude", "longitude"),
+            coords=coordinates,
+            attrs={"units": "m s**-1"},
+        )
+    }
+    if include_y:
+        fields["v10"] = xr.DataArray(
+            np.ones(shape),
+            dims=("step", "latitude", "longitude"),
+            coords=coordinates,
+            attrs={"units": "m s**-1"},
+        )
+    return xr.Dataset(fields)
+
+
+def _write_grib_fixture(path):
+    """Write a tiny two-variable, two-step GRIB2 run with ecCodes."""
+    import eccodes
+
+    with path.open("wb") as stream:
+        for parameter in ("10u", "10v"):
+            for step in (3, 6):
+                message = eccodes.codes_grib_new_from_samples("regular_ll_sfc_grib2")
+                try:
+                    settings = {
+                        "Ni": 3,
+                        "Nj": 3,
+                        "latitudeOfFirstGridPointInDegrees": 1,
+                        "longitudeOfFirstGridPointInDegrees": 359,
+                        "latitudeOfLastGridPointInDegrees": -1,
+                        "longitudeOfLastGridPointInDegrees": 1,
+                        "iDirectionIncrementInDegrees": 1,
+                        "jDirectionIncrementInDegrees": 1,
+                        "dataDate": 20261217,
+                        "dataTime": 0,
+                        "step": step,
+                        "shortName": parameter,
+                    }
+                    for key, value in settings.items():
+                        eccodes.codes_set(message, key, value)
+                    eccodes.codes_set_values(message, [float(step)] * 9)
+                    eccodes.codes_write(message, stream)
+                finally:
+                    eccodes.codes_release(message)
+
+
+def test_capabilities_describe_fixed_experimental_ifs_control_product():
+    capabilities = ECMWFOpenDataSource.source_capabilities()
+    product = capabilities.products[0]
+
+    assert capabilities.source == "ecmwf-opendata"
+    assert capabilities.status is SupportStatus.EXPERIMENTAL
+    assert capabilities.time_model is TimeModel.FORECAST
+    assert capabilities.credential_mechanisms == (CredentialMechanism.NONE,)
+    assert capabilities.optional_dependency_group == "forecast-grib"
+    assert capabilities.options[0].name == "max_lead_hours"
+    assert capabilities.options[0].default == 144
+    assert product.name == "ifs-control"
+    assert product.default
+    assert product.variables == ("windspeed_10m_x", "windspeed_10m_y")
+    assert product.spatial.coverage.bbox == (-180, -90, 180, 90)
+    assert product.spatial.coordinate_reference_systems == ("EPSG:4326",)
+    assert product.spatial.resolutions == (0.25,)
+
+
+def test_resolve_request_materializes_default_and_selects_inclusive_issues():
+    resolved = ECMWFOpenDataSource().resolve_request(
+        _request(
+            time=TimeRange(
+                dt.datetime(2026, 12, 17, 5),
+                dt.datetime(2026, 12, 17, 13),
+            )
+        )
+    )
+
+    assert resolved.options == {"max_lead_hours": 144}
+    assert ecmwf_opendata._issue_times(resolved.time) == (
+        dt.datetime(2026, 12, 17, 6),
+        dt.datetime(2026, 12, 17, 12),
+    )
+
+
+@pytest.mark.parametrize("value", [True, 0, -3, 4, 147])
+def test_resolve_request_rejects_invalid_max_lead_hours(value):
+    with pytest.raises(RequestValidationError, match="positive multiple of 3"):
+        ECMWFOpenDataSource().resolve_request(
+            _request(options={"max_lead_hours": value})
+        )
+
+
+def test_resolve_request_rejects_range_without_issue():
+    with pytest.raises(RequestValidationError, match="contains no ECMWF"):
+        ECMWFOpenDataSource().resolve_request(
+            _request(
+                time=TimeRange(
+                    dt.datetime(2026, 12, 17, 1),
+                    dt.datetime(2026, 12, 17, 2),
+                )
+            )
+        )
+
+
+def test_resolve_request_rejects_timezone_aware_issue_range():
+    with pytest.raises(RequestValidationError, match="timezone-naive UTC"):
+        ECMWFOpenDataSource().resolve_request(
+            _request(
+                time=TimeRange(
+                    dt.datetime(2026, 12, 17, tzinfo=dt.UTC),
+                    dt.datetime(2026, 12, 17, 6, tzinfo=dt.UTC),
+                )
+            )
+        )
+
+
+def test_issue_leads_apply_long_and_short_cycle_caps():
+    assert ecmwf_opendata._lead_hours(dt.datetime(2026, 12, 17), 144)[-1] == 144
+    assert ecmwf_opendata._lead_hours(dt.datetime(2026, 12, 17, 6), 144)[-1] == 90
+    assert ecmwf_opendata._lead_hours(dt.datetime(2026, 12, 17, 12), 12) == (
+        3,
+        6,
+        9,
+        12,
+    )
+
+
+def test_fetch_is_lazy_groups_each_issue_and_yields_per_variable(monkeypatch):
+    operations = []
+
+    class Client:
+        session = SimpleNamespace(close=lambda: operations.append("close"))
+
+    client = Client()
+    monkeypatch.setattr(ecmwf_opendata, "_make_client", lambda: client)
+
+    def retrieve(_client, provider_request, target):
+        operations.append((provider_request, target.name))
+        target.write_bytes(b"GRIB")
+        return SimpleNamespace(urls=("https://data.example/run.grib2",))
+
+    monkeypatch.setattr(ecmwf_opendata, "_retrieve_issue", retrieve)
+
+    def open_grib(path):
+        issue = dt.datetime.strptime(path.stem.removeprefix("ifs-control-"), "%Y%m%d%H")
+        steps = (3, 6)
+        return _decoded_dataset(issue, steps)
+
+    monkeypatch.setattr(ecmwf_opendata, "_open_grib", open_grib)
+    source = ECMWFOpenDataSource()
+    result = source.fetch(_request(options={"max_lead_hours": 6}))
+
+    assert operations == []
+    with result:
+        items = list(result)
+        payload_details = [
+            (
+                item.payload.dims,
+                item.payload.name,
+                item.payload.attrs["units"],
+                item.payload.attrs["crs"],
+                item.payload.lon.values.tolist(),
+                item.payload.lat.values.tolist(),
+            )
+            for item in items
+        ]
+
+    assert len(operations) == 3
+    assert operations[-1] == "close"
+    retrievals = operations[:-1]
+    assert len(retrievals) == 2
+    assert all(call[0]["param"] == ["10u", "10v"] for call in retrievals)
+    assert all(call[0]["step"] == [3, 6] for call in retrievals)
+    assert [item.identity.issue_time.hour for item in items] == [0, 0, 6, 6]
+    assert [item.identity.variables for item in items] == [
+        ("windspeed_10m_x",),
+        ("windspeed_10m_y",),
+        ("windspeed_10m_x",),
+        ("windspeed_10m_y",),
+    ]
+    assert all(isinstance(item, ForecastDataItem) for item in items)
+    assert all(item.identity.lead_time == dt.timedelta(hours=3) for item in items)
+    assert all(item.identity.ensemble.members == ("deterministic",) for item in items)
+    for item, details in zip(items, payload_details, strict=True):
+        dims, name, units, crs, longitude, latitude = details
+        assert dims == ("time", "lat", "lon")
+        assert name == item.identity.variables[0]
+        assert units == "m s**-1"
+        assert crs == "EPSG:4326"
+        assert longitude == [-1.0, 0.0, 1.0]
+        assert latitude == [-1.0, 0.0, 1.0]
+        assert item.metadata["provider_parameter"] in {"10u", "10v"}
+
+
+def test_unpublished_issue_emits_one_event_and_continues(monkeypatch):
+    class Client:
+        session = SimpleNamespace(close=lambda: None)
+
+    monkeypatch.setattr(ecmwf_opendata, "_make_client", Client)
+    calls = 0
+
+    def retrieve(_client, _provider_request, _target):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise AssetNotPublished("missing")
+        return SimpleNamespace(urls=())
+
+    monkeypatch.setattr(ecmwf_opendata, "_retrieve_issue", retrieve)
+    monkeypatch.setattr(
+        ecmwf_opendata,
+        "_open_grib",
+        lambda _path: _decoded_dataset(dt.datetime(2026, 12, 17, 6), (3,)),
+    )
+    result = ECMWFOpenDataSource().fetch(
+        _request(variables=("windspeed_10m_x",), options={"max_lead_hours": 3})
+    )
+
+    with result:
+        items = list(result)
+
+    assert len(items) == 1
+    assert items[0].identity.issue_time == dt.datetime(2026, 12, 17, 6)
+    assert len(result.events) == 1
+    assert result.events[0].reason is AbsenceReason.NOT_PUBLISHED
+    assert result.events[0].scope["issue_time"] == dt.datetime(2026, 12, 17)
+
+
+def test_early_result_close_releases_client(monkeypatch):
+    closed = []
+
+    class Client:
+        session = SimpleNamespace(close=lambda: closed.append(True))
+
+    monkeypatch.setattr(ecmwf_opendata, "_make_client", Client)
+    monkeypatch.setattr(
+        ecmwf_opendata,
+        "_retrieve_issue",
+        lambda _client, _provider_request, _target: SimpleNamespace(urls=()),
+    )
+    monkeypatch.setattr(
+        ecmwf_opendata,
+        "_open_grib",
+        lambda _path: _decoded_dataset(dt.datetime(2026, 12, 17), (3,)),
+    )
+    result = ECMWFOpenDataSource().fetch(
+        _request(options={"max_lead_hours": 3})
+    )
+
+    with result:
+        next(iter(result))
+
+    assert closed == [True]
+
+
+def test_normalization_rejects_missing_requested_variable():
+    dataset = _decoded_dataset(dt.datetime(2026, 12, 17), (3,), include_y=False)
+
+    with pytest.raises(DataValidationError, match="missing decoded field 'v10'"):
+        ecmwf_opendata._normalize_run(
+            dataset,
+            ("windspeed_10m_y",),
+            dt.datetime(2026, 12, 17),
+            (3,),
+            BoundingBox(-1, -1, 1, 1),
+        )
+
+
+def test_real_cfgrib_fixture_decodes_and_normalizes(tmp_path):
+    path = tmp_path / "run.grib2"
+    _write_grib_fixture(path)
+
+    with ecmwf_opendata._open_grib(path) as dataset:
+        arrays = ecmwf_opendata._normalize_run(
+            dataset,
+            ("windspeed_10m_x", "windspeed_10m_y"),
+            dt.datetime(2026, 12, 17),
+            (3, 6),
+            BoundingBox(-1, -1, 1, 1),
+        )
+
+    assert tuple(arrays) == ("windspeed_10m_x", "windspeed_10m_y")
+    assert arrays["windspeed_10m_x"].dims == ("time", "lat", "lon")
+    assert arrays["windspeed_10m_x"].shape == (2, 3, 3)
+    assert arrays["windspeed_10m_x"].attrs["units"] == "m s**-1"
+    assert arrays["windspeed_10m_y"].isel(time=1).values.tolist() == [
+        [6.0, 6.0, 6.0],
+        [6.0, 6.0, 6.0],
+        [6.0, 6.0, 6.0],
+    ]
+
+
+def test_latest_discovery_checks_each_cycle_with_effective_horizon(monkeypatch):
+    calls = []
+
+    class Client:
+        session = SimpleNamespace(close=lambda: None)
+
+        def latest(self, *, request):
+            calls.append(request)
+            return dt.datetime(2026, 12, 17, request["time"])
+
+    monkeypatch.setattr(ecmwf_opendata, "_make_client", Client)
+
+    latest = ECMWFOpenDataSource().get_last_published_ts(_request())
+
+    assert isinstance(latest, Hour)
+    assert latest.start == dt.datetime(2026, 12, 17, 18)
+    assert [(call["time"], call["step"]) for call in calls] == [
+        (0, 144),
+        (6, 90),
+        (12, 144),
+        (18, 90),
+    ]
+    assert all(call["param"] == ["10u", "10v"] for call in calls)

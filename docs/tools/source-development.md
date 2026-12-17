@@ -198,6 +198,18 @@ still identify one concrete aggregation per contained variable so destination ma
 remains unambiguous. The core rejects a source output that inherits an unresolved
 multi-method request identity.
 
+## What ECMWF Open Data establishes
+
+ECMWF Open Data is the first migrated forecast source. Request time selects issue
+cycles, while every output identity keeps issue time, valid range, first lead, and
+deterministic ensemble identity distinct. The source retrieves all requested variables
+for one issue together, decodes the staged GRIB once, and yields one complete run array
+per variable.
+
+This source supports direct `fetch()` consumption only. Its forecast arrays are not a
+supported d3tools persistence contract, and source acceptance does not include
+`get_data()` or a JSON persistence workflow.
+
 ## Migrate a legacy source
 
 Migration is an implementation replacement, not a subclass refactor. Keep the legacy
