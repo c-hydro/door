@@ -26,11 +26,18 @@ remaining provider and compatibility decisions. Summarize the agreed outcome, ob
 and required behavior, compatibility constraints, non-goals, acceptance criteria, and
 assumptions. Obtain approval before implementing a provider migration.
 
-Create a descriptive task branch from the agreed integration base only after the
-contract is understood. Propose an independently verifiable implementation plan covering
-the seams below and obtain approval before editing. A request to take the migration
-through a merge-ready branch authorizes local task-branch commits; it does not authorize
-pushing, merging, publishing, deleting branches, or rewriting history.
+Provider migration always requires an explicit user response approving or amending the
+presented task contract and implementation plan. A request to migrate a source, finish
+everything, or produce a merge-ready branch authorizes carrying out an approved plan;
+it does not approve provider requirements, compatibility choices, architecture,
+dependencies, or a plan inferred after the request. Present the proposed contract and
+plan, ask for approval, and end the turn. Do not treat silence or the original request
+as approval.
+
+Create a descriptive task branch from the agreed integration base only after that
+explicit approval. Do not branch, edit, or commit before it. The approved end-to-end
+request then authorizes local task-branch commits; it does not authorize pushing,
+merging, publishing, deleting branches, or rewriting history.
 
 Implement the approved scope with focused tests. Review the complete branch diff against
 the contract, run the repository's full offline checks and any source-specific release
