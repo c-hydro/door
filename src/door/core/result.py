@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, Protocol
 
 from ._values import freeze_mapping
 from .errors import (
@@ -97,6 +97,39 @@ class WarningEvent(ResultEvent):
         object.__setattr__(self, "code", self.code.strip())
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProgressEvent(ResultEvent):
+    """Record non-fatal operational progress from a source.
+
+    Attributes:
+        code: Stable source or core progress identifier.
+
+    Raises:
+        DataValidationError: If `code` is not a non-empty string.
+    """
+
+    code: str
+
+    def __post_init__(self) -> None:
+        """Validate common event fields and normalize the progress code."""
+        ResultEvent.__post_init__(self)
+        if not isinstance(self.code, str) or not self.code.strip():
+            raise DataValidationError("'code' must be a non-empty string")
+        object.__setattr__(self, "code", self.code.strip())
+
+
+class ResultEventObserver(Protocol):
+    """Receive retained result events synchronously during result consumption."""
+
+    def __call__(self, event: ResultEvent) -> None:
+        """Observe one event after it has been retained by its result.
+
+        Args:
+            event: Validated event retained in `DownloadResult.events`.
+        """
+        ...
+
+
 @dataclass(frozen=True, slots=True)
 class DownloadSummary:
     """Snapshot of observable progress through a download result.
@@ -107,6 +140,7 @@ class DownloadSummary:
         warning_events: Number of warning events recorded.
         completed: Whether the provider item stream reached normal exhaustion.
         failed: Whether provider iteration or item validation raised an exception.
+        progress_events: Number of operational-progress events recorded.
     """
 
     yielded_items: int
@@ -114,6 +148,7 @@ class DownloadSummary:
     warning_events: int
     completed: bool
     failed: bool
+    progress_events: int = 0
 
 
 class DownloadContext:
@@ -201,6 +236,7 @@ class DownloadResult:
         self._temporary_parent = temporary_parent
         self._state = "new"
         self._events: list[ResultEvent] = []
+        self._event_observers: list[ResultEventObserver] = []
         for event in events:
             self._append_event(event)
 
@@ -229,6 +265,9 @@ class DownloadResult:
             warning_events=sum(
                 isinstance(event, WarningEvent) for event in self._events
             ),
+            progress_events=sum(
+                isinstance(event, ProgressEvent) for event in self._events
+            ),
             completed=self._completed,
             failed=self._failed,
         )
@@ -237,6 +276,39 @@ class DownloadResult:
     def closed(self) -> bool:
         """Return whether result-owned payload and staging lifecycles have ended."""
         return self._state == "closed"
+
+    def add_event_observer(self, observer: ResultEventObserver) -> None:
+        """Register an observer and replay events already retained by this result.
+
+        Registration is allowed only before the result is entered. Existing events are
+        delivered synchronously in their original order. An observer exception marks
+        the result failed and unusable, then propagates unchanged.
+
+        Args:
+            observer: Callable that receives one retained event at a time.
+
+        Raises:
+            DataValidationError: If `observer` is not callable.
+            ResultStateError: If consumption has begun, the result is closed, or the
+                same observer object is already registered.
+            Exception: Any exception raised by the observer while replaying events.
+        """
+        if not callable(observer):
+            raise DataValidationError("'observer' must be callable")
+        if self._state != "new" or self._failed:
+            raise ResultStateError(
+                "event observers can only be added before result consumption"
+            )
+        if any(registered is observer for registered in self._event_observers):
+            raise ResultStateError("event observer is already registered")
+        self._event_observers.append(observer)
+        try:
+            for event in self._events:
+                observer(event)
+        except Exception:
+            self._failed = True
+            self._close_resources()
+            raise
 
     def __enter__(self) -> "DownloadResult":
         """Create staging and prepare the provider iterable exactly once.
@@ -365,11 +437,18 @@ class DownloadResult:
         raise errors[0]
 
     def _append_event(self, event: ResultEvent) -> None:
-        """Validate and append an absence or warning event."""
-        if not isinstance(event, (AbsenceEvent, WarningEvent)):
+        """Validate, retain, and synchronously notify observers of one event."""
+        if not isinstance(event, (AbsenceEvent, WarningEvent, ProgressEvent)):
             raise DataValidationError(
-                "result events must be AbsenceEvent or WarningEvent instances"
+                "result events must be AbsenceEvent, WarningEvent, or ProgressEvent "
+                "instances"
             )
         if self._state == "closed":
             raise ResultClosedError("download result is closed")
         self._events.append(event)
+        try:
+            for observer in self._event_observers:
+                observer(event)
+        except Exception:
+            self._failed = True
+            raise

@@ -13,6 +13,7 @@ from door.core import (
     DownloadResult,
     MonitoringDataItem,
     MonitoringIdentity,
+    ProgressEvent,
     ResultClosedError,
     ResultEvent,
     ResultStateError,
@@ -75,6 +76,7 @@ class TestResultEvents:
         [
             lambda: AbsenceEvent(reason="missing", message="Missing"),
             lambda: WarningEvent(code="", message="Warning"),
+            lambda: ProgressEvent(code="", message="Progress"),
             lambda: WarningEvent(code="warning", message=""),
             lambda: WarningEvent(code="warning", message="Warning", scope=[]),
         ],
@@ -144,15 +146,17 @@ class TestDownloadResultLifecycle:
                 )
             )
             context.emit(WarningEvent(code="fallback", message="Used fallback"))
+            context.emit(ProgressEvent(code="downloaded", message="Downloaded"))
             return []
 
         result = DownloadResult(factory)
         with result:
             assert list(result) == []
 
-        assert len(result.events) == 2
+        assert len(result.events) == 3
         assert result.summary.absence_events == 1
         assert result.summary.warning_events == 1
+        assert result.summary.progress_events == 1
         assert result.summary.completed
 
     def test_initial_events_are_preserved(self):
@@ -160,6 +164,92 @@ class TestDownloadResultLifecycle:
         result = DownloadResult(lambda context: [], events=(event,))
 
         assert result.events == (event,)
+
+    def test_observers_replay_and_receive_retained_events_in_order(self):
+        initial = ProgressEvent(code="configured", message="Configured")
+        dynamic = WarningEvent(code="fallback", message="Fallback")
+        observed = []
+        retention = []
+
+        def factory(context):
+            context.emit(dynamic)
+            return []
+
+        result = DownloadResult(factory, events=(initial,))
+
+        def first(event):
+            retention.append(event in result.events)
+            observed.append(("first", event))
+
+        def second(event):
+            observed.append(("second", event))
+
+        result.add_event_observer(first)
+        result.add_event_observer(second)
+        with result:
+            assert list(result) == []
+
+        assert observed == [
+            ("first", initial),
+            ("second", initial),
+            ("first", dynamic),
+            ("second", dynamic),
+        ]
+        assert retention == [True, True]
+
+    def test_rejects_duplicate_and_late_observer_registration(self):
+        result = DownloadResult(lambda context: [])
+
+        def observer(event):
+            pass
+
+        result.add_event_observer(observer)
+
+        with pytest.raises(ResultStateError, match="already registered"):
+            result.add_event_observer(observer)
+        with result:
+            with pytest.raises(ResultStateError, match="before result consumption"):
+                result.add_event_observer(lambda event: None)
+
+    def test_observer_failure_retains_event_marks_failed_and_closes(self):
+        event = ProgressEvent(code="downloaded", message="Downloaded")
+        captured = {}
+
+        def factory(context):
+            captured["context"] = context
+            context.emit(event)
+            return []
+
+        def fail(observed):
+            assert observed in result.events
+            raise RuntimeError("observer failed")
+
+        result = DownloadResult(factory)
+        result.add_event_observer(fail)
+
+        with pytest.raises(RuntimeError, match="observer failed"):
+            result.__enter__()
+
+        assert result.events == (event,)
+        assert result.summary.failed
+        assert result.closed
+        with pytest.raises(ResultClosedError):
+            _ = captured["context"].workspace
+
+    def test_initial_event_replay_failure_makes_result_unusable(self):
+        event = ProgressEvent(code="configured", message="Configured")
+        result = DownloadResult(lambda context: [], events=(event,))
+
+        def fail(observed):
+            raise RuntimeError("observer failed")
+
+        with pytest.raises(RuntimeError, match="observer failed"):
+            result.add_event_observer(fail)
+
+        assert result.summary.failed
+        assert result.closed
+        with pytest.raises(ResultStateError, match="before result consumption"):
+            result.add_event_observer(lambda observed: None)
 
     def test_rejects_generic_or_non_event_values(self):
         with pytest.raises(DataValidationError, match="AbsenceEvent"):

@@ -56,7 +56,9 @@ from .result import (
     DownloadContext,
     DownloadResult,
     DownloadSummary,
+    ProgressEvent,
     ResultEvent,
+    ResultEventObserver,
     WarningEvent,
 )
 from .source import DataSource, SourceAdapter
@@ -93,6 +95,7 @@ __all__ = [
     "PersistenceError",
     "PersistenceReport",
     "ProductCapabilities",
+    "ProgressEvent",
     "ProviderError",
     "PublicationState",
     "QualifierCapability",
@@ -100,6 +103,7 @@ __all__ = [
     "RequestValidationError",
     "ResultClosedError",
     "ResultEvent",
+    "ResultEventObserver",
     "ResultStateError",
     "SourceCapabilities",
     "SourceAdapter",

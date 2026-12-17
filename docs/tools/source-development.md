@@ -138,6 +138,29 @@ context.emit(
 Do not turn timeouts, authentication failures, malformed content, grid mismatches, or
 programming errors into absence. Let their typed exceptions propagate.
 
+Sources may also emit `ProgressEvent` for useful, stable operational milestones such
+as catalogue resolution, asset selection, download completion, decoding, or fallback
+selection. Choose a stable machine-readable `code`; keep the message concise; and put
+only safe identity in `scope`:
+
+```python
+context.emit(
+    ProgressEvent(
+        code="asset_downloaded",
+        message="Downloaded source asset",
+        scope={"valid_time": timestep, "source_path": source_path},
+    )
+)
+```
+
+Common scope keys are `valid_time`, `time`, `issue_time`, `lead_time`, `variable`,
+`aggregation`, `product`, `publication_state`, `partition`, `attempt`,
+`max_attempts`, `source_path`, `catalogue_id`, and `asset_id`. Provider-specific keys
+are allowed when stable and documented. Never include payload data, credentials,
+authorization headers, signed secrets, or private provider responses. Sources choose
+semantic event types and codes, not log levels or formatting. Failures still raise
+typed exceptions rather than becoming events.
+
 ## What CHIRPS establishes
 
 CHIRPS v3 exposes one default product and one variable, `precipitation`. Its output
@@ -158,6 +181,10 @@ It tries the complete final group, then the complete preliminary group when
 for the complete request. Remote COGs are read directly; TIFFs are downloaded into an
 item-scoped temporary directory beneath the result workspace and removed after loading.
 All outputs replace provider nodata `-9999` with `NaN`.
+After a candidate group is retrieved, CHIRPS emits `assets_retrieved`. When final
+assets are unavailable and a preliminary group is selected, it first emits
+`preliminary_fallback_selected`. Both events identify the valid time, publication
+state, and source paths and remain available on the result.
 
 ## What JRA establishes
 
@@ -188,7 +215,7 @@ source working until the new source passes its complete test boundary.
    another selector. Keep ordinary defaults in capabilities.
 5. Implement `_fetch_data(request, context)`. Iterate `request.timesteps`, or group them
    by the provider retrieval unit. Yield payload-and-attribute pairs and emit structured
-   absence events.
+   absence and useful progress events.
 6. Reuse shared transports and I/O helpers. Keep connections and bundled assets alive
    only as long as their provider unit requires.
 7. Add capability, planning, mocked retrieval, fixture decode, source lifecycle,
