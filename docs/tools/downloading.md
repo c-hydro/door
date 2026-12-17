@@ -50,11 +50,26 @@ returned = downloader.get_data(time_range)
 assert returned is None
 ```
 
-`get_data()` calls the same `fetch()` method and passes its result to
-`save_to_d3dataset()`. The persistence function maps item identity to destination tags,
-writes each payload, and owns result and payload cleanup. A custom mapper may be passed
-as `mapper=` during facade construction. Persistence failures expose their partial
-`PersistenceReport`; provider failures remain provider failures.
+`get_data()` uses the same resolved request and provider result path as `fetch()`, then
+passes that result to `save_to_d3dataset()`. The persistence function maps item identity
+to destination tags, writes each payload, and owns result and payload cleanup. A custom
+mapper may be passed as `mapper=` during facade construction. Persistence failures
+expose their partial `PersistenceReport`; provider failures remain provider failures.
+
+Unlike the caller-owned `fetch()` operation, `get_data()` reports operational progress
+through the standard `door` logger hierarchy. At the start it logs the complete resolved
+request over several lines, making source defaults for product, frequency, variables,
+aggregations, qualifiers, and options visible. Credential-like option values and
+sensitive URL components are redacted. Each successful destination write is logged as
+saved. Per-item messages repeat a variable, aggregation, publication state, or forecast
+identity only when that field is needed to distinguish outputs from the request.
+
+Structured absence and provider-warning events are logged at warning level with the
+most specific timestep, variable, aggregation, and other identity present in their
+scope. Debug logging adds sanitized event or failure detail. Provider and persistence
+failures are logged with the most specific established identity and still propagate
+unchanged. Direct `fetch()` calls remain silent; inspect `result.events` when consuming
+results directly.
 
 `get_last_ts()` performs live source availability discovery before comparing it with
 destination completeness. The facade builds a placeholder request containing all
