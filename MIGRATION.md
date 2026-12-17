@@ -67,7 +67,7 @@ support remains experimental and no forecast provider has migrated to the new co
 For the next source migration:
 
 1. establish provider facts and acceptance criteria before implementation;
-2. use `src/door/sources/_new_source_template.py` and the `create-door-source` skill;
+2. use `src/door/sources/_new_source_template.py` and the `migrate-door-source` skill;
 3. keep provider behavior on one shared Python path for direct and workflow callers;
 4. add offline behavioral and decode coverage before live health coverage;
 5. update this file, registration, optional extras, documentation, ownership, and health

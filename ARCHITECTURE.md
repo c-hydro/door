@@ -75,7 +75,7 @@ queried.
 
 New sources use composition with clients from `door.utils`; they do not inherit from
 the legacy protocol downloader hierarchy. See `docs/tools/source-development.md` and
-the `create-door-source` repository skill.
+the `migrate-door-source` repository skill.
 
 ### `door.utils`
 

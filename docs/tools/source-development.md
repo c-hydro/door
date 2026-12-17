@@ -220,7 +220,7 @@ Two repository-maintained starters support source development:
   support. It shows the required `_fetch_data()` boundary, stable-source availability
   discovery, static capability declarations, and the pattern for emitting non-fatal
   absence events.
-- The [`create-door-source` agent skill](../../.agents/skills/create-door-source/SKILL.md)
+- The [`migrate-door-source` agent skill](../../.agents/skills/migrate-door-source/SKILL.md)
   guides an agent through the provider questions, implementation boundaries,
   registration, and test coverage needed for a new or migrated source. It uses the
   checked-out project's configured Python environment and repository instructions, so
