@@ -163,26 +163,37 @@ class DownloadLogObserver:
             and len(self._request.aggregations[variable]) == 1
         ):
             values["aggregation"] = self._request.aggregations[variable][0]
-        return list(values.items())
+
+        return self._make_details(values, withtime=True)
 
     def _item_description(self, write_options: Mapping[str, Any]) -> str:
         timestep = write_options.get("time")
         description = "Data" if timestep is None else f"Data for {_display_value(timestep)}"
+        details = self._make_details(write_options)
+        return description + _format_details(details)
+
+    def _make_details(
+        self,
+        options: Mapping[str, Any],
+        withtime: bool = False,
+    ) -> list[tuple[str, Any]]:
         details: list[tuple[str, Any]] = []
+        if withtime and ("time" in options or "valid_time" in options):
+            details.append(("time", options.get("time") or options.get("valid_time")))
         if len(self._request.variables) > 1:
-            details.append(("variable", write_options.get("variable", "unknown")))
-        variable = write_options.get("variable")
+            details.append(("variable", options.get("variable", "unknown")))
+        variable = options.get("variable")
         if variable is None and len(self._request.variables) == 1:
             variable = self._request.variables[0]
         if variable is not None and len(self._request.aggregations.get(variable, ())) > 1:
             details.append(
-                ("aggregation", write_options.get("agg_method", "unknown"))
+                ("aggregation", options.get("agg_method", "unknown"))
             )
         if len(self._product.publication_states) > 1:
             details.append(
                 (
                     "publication_state",
-                    write_options.get("publication_state", "unknown"),
+                    options.get("publication_state", "unknown"),
                 )
             )
         for key in (
@@ -193,9 +204,10 @@ class DownloadLogObserver:
             "member",
             "partition",
         ):
-            if key in write_options:
-                details.append((key, write_options[key]))
-        return description + _format_details(details)
+            if key in options:
+                details.append((key, options[key]))
+
+        return details
 
     def _log_failure(
         self,

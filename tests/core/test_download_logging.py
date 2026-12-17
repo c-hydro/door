@@ -203,8 +203,9 @@ def test_events_are_contextual_detailed_and_logged_once(caplog):
     assert "Provider progress" in caplog.text
     assert caplog.text.count("file missing") == 1
     assert "reason=not_published" in caplog.text
-    assert "variable=rain" in caplog.text
-    assert "aggregation=sum" in caplog.text
+    assert "time=2024-01-01" in caplog.text
+    assert "variable=rain" not in caplog.text
+    assert "aggregation=sum" not in caplog.text
     assert "code=preliminary" in caplog.text
     assert "source_path" in caplog.text
     assert "secret" not in caplog.text
