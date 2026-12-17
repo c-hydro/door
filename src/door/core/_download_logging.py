@@ -13,7 +13,7 @@ from d3tools.timestepping import TimeRange, TimeStep
 
 from .capabilities import SourceCapabilities
 from .request import DownloadRequest
-from .result import AbsenceEvent, DownloadResult, ResultEvent, WarningEvent
+from .result import AbsenceEvent, ProgressEvent, ResultEvent, WarningEvent
 
 _SENSITIVE_PARTS = (
     "authorization",
@@ -76,24 +76,20 @@ class DownloadLogObserver:
     def __init__(
         self,
         destination: Any,
-        result: DownloadResult,
         request: DownloadRequest,
         capabilities: SourceCapabilities,
         logger: logging.Logger,
     ) -> None:
         self._destination = destination
-        self._result = result
         self._request = request
         self._capabilities = capabilities
         self._logger = logger
-        self._event_cursor = 0
         self._active_write: Mapping[str, Any] | None = None
         self._failure_logged = False
         self._product = capabilities.validate_request(request)
 
     def write_data(self, data: Any, **write_options: Any) -> Any:
         """Delegate one write and log it only after it succeeds."""
-        self.log_remaining_events()
         self._active_write = write_options
         try:
             returned = self._destination.write_data(data, **write_options)
@@ -105,12 +101,9 @@ class DownloadLogObserver:
         self._logger.info("%s saved", self._item_description(write_options))
         return returned
 
-    def log_remaining_events(self) -> None:
-        """Log all result events not already observed by this wrapper."""
-        events = self._result.events
-        for event in events[self._event_cursor :]:
-            self._log_event(event)
-        self._event_cursor = len(events)
+    def __call__(self, event: ResultEvent) -> None:
+        """Log one result event immediately after the result retains it."""
+        self._log_event(event)
 
     def log_failure(self, error: BaseException, *, action: str = "get") -> None:
         """Log a request-level failure unless a write already logged it."""
@@ -126,8 +119,22 @@ class DownloadLogObserver:
         elif isinstance(event, WarningEvent):
             label = "Provider warning"
             details = [("code", event.code), *context]
-        else:  # DownloadResult currently rejects other event types.
+        elif isinstance(event, ProgressEvent):
+            label = "Provider progress"
+            details = [("code", event.code), *context]
+            suffix = _format_details(details)
+            self._logger.info(
+                "%s%s: %s",
+                label,
+                suffix,
+                _safe_value(event.message),
+            )
+            self._logger.debug(
+                "Provider event detail: %s", _safe_value(event.scope)
+            )
             return
+        else:
+            raise TypeError(f"unsupported result event: {type(event).__name__}")
         suffix = _format_details(details)
         self._logger.warning(
             "%s%s: %s",

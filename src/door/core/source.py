@@ -140,19 +140,16 @@ class DataSource(ABC):
         log_request(logger, resolved_request, capabilities=capabilities)
         observer = DownloadLogObserver(
             destination,
-            result,
             resolved_request,
             capabilities,
             logger,
         )
+        result.add_event_observer(observer)
         try:
             save_to_d3dataset(result, observer, mapper)
         except Exception as error:
-            observer.log_remaining_events()
             observer.log_failure(error)
             raise
-        finally:
-            observer.log_remaining_events()
         return None
 
     def get_last_published_ts(self, request: DownloadRequest) -> TimeStep | TimeRange:

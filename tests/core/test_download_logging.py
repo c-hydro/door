@@ -14,6 +14,7 @@ from door.core import (
     DownloadResult,
     OptionCapability,
     ProductCapabilities,
+    ProgressEvent,
     PublicationState,
     QualifierCapability,
     SourceCapabilities,
@@ -80,13 +81,14 @@ class _Destination:
 
 
 def _observer(destination, result, request, capabilities):
-    return DownloadLogObserver(
+    observer = DownloadLogObserver(
         destination,
-        result,
         request,
         capabilities,
         logging.getLogger("door.test"),
     )
+    result.add_event_observer(observer)
+    return observer
 
 
 def test_request_log_is_multiline_complete_and_redacts_secrets(caplog):
@@ -175,6 +177,11 @@ def test_events_are_contextual_detailed_and_logged_once(caplog):
         _request(aggregations={"rain": ("sum",)})
     )
     events = (
+        ProgressEvent(
+            code="asset_downloaded",
+            message="asset downloaded",
+            scope={"valid_time": Day(2024, 1)},
+        ),
         AbsenceEvent(
             reason=AbsenceReason.NOT_PUBLISHED,
             message="file missing",
@@ -190,11 +197,10 @@ def test_events_are_contextual_detailed_and_logged_once(caplog):
         ),
     )
     result = DownloadResult(lambda context: (), events=events)
-    observer = _observer(_Destination(), result, request, capabilities)
+    _observer(_Destination(), result, request, capabilities)
 
-    observer.log_remaining_events()
-    observer.log_remaining_events()
-
+    assert caplog.text.count("asset downloaded") == 1
+    assert "Provider progress" in caplog.text
     assert caplog.text.count("file missing") == 1
     assert "reason=not_published" in caplog.text
     assert "variable=rain" in caplog.text

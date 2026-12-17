@@ -411,19 +411,16 @@ class DOORDownloader:
         log_request(self.log, resolved_request, capabilities=capabilities)
         observer = DownloadLogObserver(
             resolved_destination,
-            result,
             resolved_request,
             capabilities,
             self.log,
         )
+        result.add_event_observer(observer)
         try:
             save_to_d3dataset(result, observer, self._dataset_mapper)
         except Exception as error:
-            observer.log_remaining_events()
             observer.log_failure(error)
             raise
-        finally:
-            observer.log_remaining_events()
         return None
 
     def get_last_ts(self, **kwargs) -> tuple[ts.TimeStep | ts.TimeRange, ts.TimeStep | None]:

@@ -57,7 +57,7 @@ The provider-independent contract:
 
 - immutable requests and static source capabilities;
 - monitoring and forecast item identity;
-- lazy, single-pass results and structured non-fatal events;
+- lazy, single-pass results, structured non-fatal events, and synchronous observers;
 - typed configuration, provider, validation, and persistence failures;
 - lazy source registration;
 - the public facade and d3tools-backed persistence.
@@ -101,10 +101,19 @@ template for new work. Migrated facade behavior must not be added to
 5. `_fetch_data()` yields normalised payloads and item attributes. Expected absence is
    an event; authentication, transport, decoding, and validation failures remain typed
    exceptions.
-6. Direct callers consume the result, or `save_to_d3dataset()` maps the same items to a
+6. Before consumption, callers may register result-event observers. Existing events
+   are replayed, and later events are retained before synchronous ordered notification.
+   Observer failures propagate and enter the normal failed-result cleanup path.
+7. Direct callers consume the result, or `save_to_d3dataset()` maps the same items to a
    d3tools destination. Provider implementations never write destinations directly.
-7. Result, iterator, transport, staged-file, item, and payload ownership must remain
+8. Result, iterator, transport, staged-file, item, and payload ownership must remain
    deterministic on success, failure, and early closure.
+
+Compatibility `get_data()` entry points register a private logging observer before
+entering the result. Providers emit semantic events without importing logging;
+application-owned observers choose formatting, levels, redaction, metrics, or tracing.
+Destination save logging remains separate because only orchestration knows that a
+destination write completed successfully.
 
 `get_last_published_ts()` is an explicit live provider operation. It receives a fully
 resolved request so discovery follows the same product, frequency, qualifier, and
