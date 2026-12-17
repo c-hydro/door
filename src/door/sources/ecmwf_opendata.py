@@ -38,8 +38,8 @@ from door.core import (
 
 _PRODUCT = "ifs-control"
 _MODEL = "ifs"
-_RESOLUTION = "0p25"
-_RESOLUTION_DEGREES = 0.25
+_DEFAULT_RESOLUTION = 0.25
+_PROVIDER_RESOLUTIONS = {0.1: "0p1", 0.25: "0p25"}
 _STREAM = "oper"
 _FORECAST_TYPE = "fc"
 _ISSUE_HOURS = (0, 6, 12, 18)
@@ -95,7 +95,8 @@ class ECMWFOpenDataSource(DataSource):
                 spatial=SpatialCapabilities(
                     coverage=BoundingBox(-180, -90, 180, 90),
                     coordinate_reference_systems=("EPSG:4326",),
-                    resolutions=(_RESOLUTION_DEGREES,),
+                    resolutions=tuple(_PROVIDER_RESOLUTIONS),
+                    default_resolution=_DEFAULT_RESOLUTION,
                 ),
             ),
         ),
@@ -147,7 +148,12 @@ class ECMWFOpenDataSource(DataSource):
             for issue_time in _issue_times(request.time):
                 steps = _lead_hours(issue_time, request.options["max_lead_hours"])
                 target = context.workspace / f"ifs-control-{issue_time:%Y%m%d%H}.grib2"
-                provider_request = _provider_request(request.variables, issue_time, steps)
+                provider_request = _provider_request(
+                    request.variables,
+                    issue_time,
+                    steps,
+                    request.resolution,
+                )
                 try:
                     retrieval = _retrieve_issue(client, provider_request, target)
                 except AssetNotPublished:
@@ -189,7 +195,9 @@ class ECMWFOpenDataSource(DataSource):
                         "provider_model": _MODEL,
                         "provider_stream": _STREAM,
                         "provider_type": _FORECAST_TYPE,
-                        "provider_resolution": _RESOLUTION,
+                        "provider_resolution": _PROVIDER_RESOLUTIONS[
+                            request.resolution
+                        ],
                         "provider_urls": provider_urls,
                     }
         finally:
@@ -219,6 +227,7 @@ class ECMWFOpenDataSource(DataSource):
                         request.options["max_lead_hours"],
                         _cycle_max_lead_hours(issue_hour),
                     ),
+                    request.resolution,
                 )
                 for issue_hour in _ISSUE_HOURS
             ]
@@ -250,7 +259,6 @@ def _make_client():
     client = Client(
         source="ecmwf",
         model=_MODEL,
-        resol=_RESOLUTION,
         preserve_request_order=False,
         infer_stream_keyword=False,
         maximum_retries=_CLIENT_MAXIMUM_RETRIES,
@@ -303,6 +311,7 @@ def _provider_request(
     variables: Sequence[str],
     issue_time: dt.datetime,
     steps: Sequence[int],
+    resolution: str | int | float,
 ) -> Mapping[str, Any]:
     """Build the ECMWF SDK request for one issue retrieval unit."""
     return {
@@ -310,6 +319,8 @@ def _provider_request(
         "time": issue_time.hour,
         "stream": _STREAM,
         "type": _FORECAST_TYPE,
+        "resol": _PROVIDER_RESOLUTIONS[resolution],
+        "levtype": "sfc",
         "step": list(steps),
         "param": [_VARIABLES[variable].parameter for variable in variables],
     }
@@ -441,12 +452,15 @@ def _latest_issue(
     variables: Sequence[str],
     issue_hour: int,
     maximum_lead: int,
+    resolution: str | int | float,
 ) -> dt.datetime:
     """Discover the newest complete issue for one issue-hour family."""
     request = {
         "time": issue_hour,
         "stream": _STREAM,
         "type": _FORECAST_TYPE,
+        "resol": _PROVIDER_RESOLUTIONS[resolution],
+        "levtype": "sfc",
         "step": maximum_lead,
         "param": [_VARIABLES[variable].parameter for variable in variables],
     }

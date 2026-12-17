@@ -27,6 +27,7 @@ class TestDownloadRequest:
 
         assert request.product is None
         assert request.bounds.bbox == (-180, -90, 180, 90)
+        assert request.resolution is None
         assert request.temporal_frequency is None
         assert request.aggregations == {}
         assert request.qualifiers == {}
@@ -34,11 +35,13 @@ class TestDownloadRequest:
 
     def test_normalizes_temporal_and_spatial_selectors(self):
         request = _request(
+            resolution=" native ",
             temporal_frequency=" daily ",
             aggregations={"rain": " sum "},
         )
 
         assert request.temporal_frequency == "d"
+        assert request.resolution == "native"
         assert request.aggregations == {"rain": ("sum",)}
 
     def test_normalizes_multiple_aggregation_methods_in_requested_order(self):
@@ -84,6 +87,9 @@ class TestDownloadRequest:
         [
             ("temporal_frequency", ""),
             ("temporal_frequency", 1),
+            ("resolution", ""),
+            ("resolution", True),
+            ("resolution", object()),
         ],
     )
     def test_rejects_invalid_named_selectors(self, field, value):

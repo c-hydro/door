@@ -80,7 +80,7 @@ It declares:
 The request passes through three stages:
 
 1. `SourceCapabilities.resolve_request()` selects product defaults and materialises
-   declarative defaults such as frequency and options.
+   declarative defaults such as resolution, frequency, and options.
 2. `DataSource._resolve_request()` applies conditional, source-specific rules that the
    static schema cannot express cleanly.
 3. `SourceCapabilities.validate_request()` checks the resolved request again.

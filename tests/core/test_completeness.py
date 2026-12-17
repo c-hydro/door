@@ -23,6 +23,7 @@ def test_cases_cover_variables_aggregations_tiles_state_and_identity():
         time=TimeRange(dt.datetime(2024, 1, 1), dt.datetime(2024, 1, 2)),
         bounds=BoundingBox(-180, -90, 180, 90),
         temporal_frequency="daily",
+        resolution=0.25,
         aggregations={"rain": "sum", "temperature": ("min", "max", "mean")},
         qualifiers={"version": "v2"},
     )
@@ -38,6 +39,7 @@ def test_cases_cover_variables_aggregations_tiles_state_and_identity():
         "version": "v2",
         "product": "analysis",
         "temporal_frequency": "d",
+        "resolution": 0.25,
         "variable": "rain",
         "agg_method": "sum",
         "tile": "west",

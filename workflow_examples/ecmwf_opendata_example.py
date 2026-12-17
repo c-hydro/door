@@ -24,6 +24,7 @@ request = {
     "variables": ["windspeed_10m_x", "windspeed_10m_y"],
     "bounds": [8.0, 38.5, 10.0, 41.5],
     "options": {"max_lead_hours": 12},
+    "resolution": 0.1
 }
 
 output_dir = Path(__file__).parent.parent / "output" / "ecmwf-opendata"

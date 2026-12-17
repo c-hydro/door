@@ -97,6 +97,7 @@ class DataIdentity:
         aggregations: Variables mapped to temporal aggregations used for the payload.
         product: Optional source-defined dataset family or collection.
         bounds: Optional spatial extent covered by the payload.
+        resolution: Optional output grid resolution identifier or numeric cell size.
         partition: Optional independent spatial partition identifier. Internal request
             chunks that are mosaicked before delivery do not belong here.
         qualifiers: Additional validated dimensions affecting identity or destination
@@ -118,6 +119,7 @@ class DataIdentity:
     aggregations: Mapping[str, str] = field(default_factory=dict)
     product: str | None = None
     bounds: BoundingBox | None = None
+    resolution: str | int | float | None = None
     partition: str | None = None
     qualifiers: Mapping[str, Any] = field(default_factory=dict)
 
@@ -208,6 +210,21 @@ class DataIdentity:
                 "bounds",
                 BoundingBox(*self.bounds.bbox, datum=self.bounds.crs),
             )
+
+        if isinstance(self.resolution, bool) or (
+            self.resolution is not None
+            and not isinstance(self.resolution, (str, int, float))
+        ):
+            raise DataValidationError(
+                "'resolution' must be a non-empty string, a number, or None"
+            )
+        if isinstance(self.resolution, str):
+            resolution = self.resolution.strip()
+            if not resolution:
+                raise DataValidationError(
+                    "'resolution' must be a non-empty string, a number, or None"
+                )
+            object.__setattr__(self, "resolution", resolution)
 
         try:
             qualifiers = freeze_mapping(self.qualifiers, "qualifiers")

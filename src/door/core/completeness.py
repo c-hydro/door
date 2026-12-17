@@ -42,6 +42,8 @@ def destination_cases(
         common["product"] = request.product
     if request.temporal_frequency is not None:
         common["temporal_frequency"] = request.temporal_frequency
+    if request.resolution is not None:
+        common["resolution"] = request.resolution
     cases = []
     for variable in request.variables:
         aggregations = request.aggregations.get(

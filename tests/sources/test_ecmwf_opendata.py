@@ -115,7 +115,8 @@ def test_capabilities_describe_fixed_experimental_ifs_control_product():
     assert product.variables == ("windspeed_10m_x", "windspeed_10m_y")
     assert product.spatial.coverage.bbox == (-180, -90, 180, 90)
     assert product.spatial.coordinate_reference_systems == ("EPSG:4326",)
-    assert product.spatial.resolutions == (0.25,)
+    assert product.spatial.resolutions == (0.1, 0.25)
+    assert product.spatial.default_resolution == 0.25
 
 
 def test_resolve_request_materializes_default_and_selects_inclusive_issues():
@@ -129,6 +130,7 @@ def test_resolve_request_materializes_default_and_selects_inclusive_issues():
     )
 
     assert resolved.options == {"max_lead_hours": 144}
+    assert resolved.resolution == 0.25
     assert ecmwf_opendata._issue_times(resolved.time) == (
         dt.datetime(2026, 12, 17, 6),
         dt.datetime(2026, 12, 17, 12),
@@ -224,6 +226,8 @@ def test_fetch_is_lazy_groups_each_issue_and_yields_per_variable(monkeypatch):
     assert len(retrievals) == 2
     assert all(call[0]["param"] == ["10u", "10v"] for call in retrievals)
     assert all(call[0]["step"] == [3, 6] for call in retrievals)
+    assert all(call[0]["resol"] == "0p25" for call in retrievals)
+    assert all(call[0]["levtype"] == "sfc" for call in retrievals)
     assert [item.identity.issue_time.hour for item in items] == [0, 0, 6, 6]
     assert [item.identity.variables for item in items] == [
         ("windspeed_10m_x",),
@@ -243,6 +247,47 @@ def test_fetch_is_lazy_groups_each_issue_and_yields_per_variable(monkeypatch):
         assert longitude == [-1.0, 0.0, 1.0]
         assert latitude == [-1.0, 0.0, 1.0]
         assert item.metadata["provider_parameter"] in {"10u", "10v"}
+        assert item.identity.resolution == 0.25
+        assert item.metadata["provider_resolution"] == "0p25"
+
+
+def test_fetch_translates_point_one_degree_resolution(monkeypatch):
+    requests = []
+
+    class Client:
+        session = SimpleNamespace(close=lambda: None)
+
+    monkeypatch.setattr(ecmwf_opendata, "_make_client", Client)
+
+    def retrieve(_client, provider_request, target):
+        requests.append(provider_request)
+        target.write_bytes(b"GRIB")
+        return SimpleNamespace(urls=())
+
+    monkeypatch.setattr(ecmwf_opendata, "_retrieve_issue", retrieve)
+    monkeypatch.setattr(
+        ecmwf_opendata,
+        "_open_grib",
+        lambda _path: _decoded_dataset(dt.datetime(2026, 12, 17), (3,)),
+    )
+
+    result = ECMWFOpenDataSource().fetch(
+        _request(
+            resolution=0.1,
+            time=TimeRange(
+                dt.datetime(2026, 12, 17),
+                dt.datetime(2026, 12, 17),
+            ),
+            options={"max_lead_hours": 3},
+        )
+    )
+    with result:
+        items = list(result)
+
+    assert requests[0]["resol"] == "0p1"
+    assert requests[0]["levtype"] == "sfc"
+    assert all(item.identity.resolution == 0.1 for item in items)
+    assert all(item.metadata["provider_resolution"] == "0p1" for item in items)
 
 
 def test_unpublished_issue_emits_one_event_and_continues(monkeypatch):
@@ -343,7 +388,13 @@ def test_real_cfgrib_fixture_decodes_and_normalizes(tmp_path):
     ]
 
 
-def test_latest_discovery_checks_each_cycle_with_effective_horizon(monkeypatch):
+@pytest.mark.parametrize(
+    ("resolution", "provider_resolution"),
+    [(0.25, "0p25"), (0.1, "0p1")],
+)
+def test_latest_discovery_checks_each_cycle_with_effective_horizon(
+    monkeypatch, resolution, provider_resolution
+):
     calls = []
 
     class Client:
@@ -355,7 +406,9 @@ def test_latest_discovery_checks_each_cycle_with_effective_horizon(monkeypatch):
 
     monkeypatch.setattr(ecmwf_opendata, "_make_client", Client)
 
-    latest = ECMWFOpenDataSource().get_last_published_ts(_request())
+    latest = ECMWFOpenDataSource().get_last_published_ts(
+        _request(resolution=resolution)
+    )
 
     assert isinstance(latest, Hour)
     assert latest.start == dt.datetime(2026, 12, 17, 18)
@@ -366,3 +419,5 @@ def test_latest_discovery_checks_each_cycle_with_effective_horizon(monkeypatch):
         (18, 90),
     ]
     assert all(call["param"] == ["10u", "10v"] for call in calls)
+    assert all(call["resol"] == provider_resolution for call in calls)
+    assert all(call["levtype"] == "sfc" for call in calls)

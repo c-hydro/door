@@ -23,6 +23,7 @@ class DownloadRequest:
         variables: One or more requested variable names.
         time: Desired output range expressed with the public d3tools time model.
         bounds: Required requested spatial extent.
+        resolution: Optional output grid resolution identifier or numeric cell size.
         product: Optional source-defined dataset family or collection.
         temporal_frequency: Optional output frequency accepted by d3tools and stored
             as its canonical unit code, such as ``"d"`` or ``"t"``.
@@ -45,6 +46,7 @@ class DownloadRequest:
     variables: Sequence[str]
     time: TimeRange
     bounds: BoundingBox
+    resolution: str | int | float | None = None
     product: str | None = None
     temporal_frequency: str | None = None
     aggregations: Mapping[str, str | Sequence[str]] = field(default_factory=dict)
@@ -77,6 +79,7 @@ class DownloadRequest:
             "bounds",
             BoundingBox(*self.bounds.bbox, datum=self.bounds.crs),
         )
+        object.__setattr__(self, "resolution", _optional_resolution(self.resolution))
 
         object.__setattr__(
             self,
@@ -158,6 +161,23 @@ def _optional_time_unit(value: object) -> str | None:
             "weekly temporal frequency is not supported by d3tools timestep generation"
         )
     return unit
+
+
+def _optional_resolution(value: object) -> str | int | float | None:
+    """Normalize an optional spatial-resolution selector."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        raise RequestValidationError(
+            "'resolution' must be a non-empty string, a number, or None"
+        )
+    if isinstance(value, str):
+        value = value.strip()
+        if not value:
+            raise RequestValidationError(
+                "'resolution' must be a non-empty string, a number, or None"
+            )
+    return value
 
 
 def _aggregation_methods(value: object, variable: str) -> tuple[str, ...]:

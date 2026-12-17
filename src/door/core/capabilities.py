@@ -221,6 +221,7 @@ class SpatialCapabilities:
         coverage: Optional known static spatial extent.
         coordinate_reference_systems: CRS identifiers exposed by the product.
         resolutions: Resolution identifiers or numeric cell sizes.
+        default_resolution: Resolution selected when a request omits one.
 
     Raises:
         ConfigurationError: If values have invalid types or duplicate names.
@@ -229,6 +230,7 @@ class SpatialCapabilities:
     coverage: BoundingBox | None = None
     coordinate_reference_systems: Sequence[str] = ()
     resolutions: Sequence[str | int | float] = ()
+    default_resolution: str | int | float | None = None
 
     def __post_init__(self) -> None:
         """Validate and defensively copy spatial capability values."""
@@ -256,6 +258,13 @@ class SpatialCapabilities:
             "resolutions",
             _configuration_resolutions(self.resolutions),
         )
+        if (
+            self.default_resolution is not None
+            and self.default_resolution not in self.resolutions
+        ):
+            raise ConfigurationError(
+                "'default_resolution' must be one of 'resolutions'"
+            )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -340,6 +349,16 @@ class ProductCapabilities:
         if unknown_variables:
             names = ", ".join(sorted(unknown_variables))
             raise RequestValidationError(f"unsupported variables: {names}")
+
+        if request.resolution is not None:
+            if not self.spatial.resolutions:
+                raise UnsupportedSelectionError(
+                    f"resolution is not selectable for product {self.name!r}"
+                )
+            if request.resolution not in self.spatial.resolutions:
+                raise UnsupportedSelectionError(
+                    f"unsupported spatial resolution: {request.resolution!r}"
+                )
 
         qualifier_specs = {value.name: value for value in self.qualifiers}
         unknown_qualifiers = set(request.qualifiers).difference(qualifier_specs)
@@ -527,7 +546,8 @@ class SourceCapabilities:
 
         Returns:
             The original request when no defaults are needed, otherwise a new request
-            containing declared option, temporal-frequency, and aggregation defaults.
+            containing declared resolution, option, temporal-frequency, and aggregation
+            defaults.
 
         Raises:
             RequestValidationError: If product, variable, qualifier, or required
@@ -539,6 +559,9 @@ class SourceCapabilities:
         temporal_frequency = request.temporal_frequency
         if temporal_frequency is None:
             temporal_frequency = product.temporal.default_frequency
+        resolution = request.resolution
+        if resolution is None:
+            resolution = product.spatial.default_resolution
         aggregations = dict(request.aggregations)
         for variable in request.variables:
             default_aggregation = product.temporal.default_aggregations.get(variable)
@@ -548,12 +571,14 @@ class SourceCapabilities:
         options.update(request.options)
         if (
             temporal_frequency == request.temporal_frequency
+            and resolution == request.resolution
             and aggregations == request.aggregations
             and options == request.options
         ):
             return request
         return replace(
             request,
+            resolution=resolution,
             temporal_frequency=temporal_frequency,
             aggregations=aggregations,
             options=options,

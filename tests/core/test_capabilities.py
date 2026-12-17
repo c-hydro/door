@@ -135,18 +135,21 @@ class TestSpatialCapabilities:
             coverage=bounds,
             coordinate_reference_systems=("EPSG:4326",),
             resolutions=(0.25, "native"),
+            default_resolution=0.25,
         )
 
         assert spatial.coverage.bbox == (1, 2, 3, 4)
         assert spatial.coverage is not bounds
         assert spatial.coordinate_reference_systems == ("EPSG:4326",)
         assert spatial.resolutions == (0.25, "native")
+        assert spatial.default_resolution == 0.25
 
     @pytest.mark.parametrize(
         "overrides",
         [
             {"coverage": [1, 2, 3, 4]},
             {"resolutions": (0.25, 0.25)},
+            {"resolutions": (0.25,), "default_resolution": 0.1},
         ],
     )
     def test_rejects_invalid_spatial_values(self, overrides):
@@ -172,6 +175,21 @@ class TestProductCapabilities:
         )
 
         product.validate_request(request)
+
+    def test_validates_spatial_resolution_selection(self):
+        product = _product()
+
+        product.validate_request(
+            _request(resolution=0.25, qualifiers={"version": "v1"})
+        )
+        with pytest.raises(UnsupportedSelectionError, match="spatial resolution"):
+            product.validate_request(
+                _request(resolution=0.1, qualifiers={"version": "v1"})
+            )
+        with pytest.raises(UnsupportedSelectionError, match="not selectable"):
+            _product(spatial=SpatialCapabilities()).validate_request(
+                _request(resolution=0.25, qualifiers={"version": "v1"})
+            )
 
     def test_default_frequency_allows_omission(self):
         product = _product()
@@ -255,6 +273,27 @@ class TestSourceCapabilities:
         )
 
         assert resolved.temporal_frequency == "d"
+
+    def test_resolves_default_resolution_into_request(self):
+        capabilities = SourceCapabilities(
+            source="synthetic",
+            status=SupportStatus.EXPERIMENTAL,
+            time_model=TimeModel.MONITORING,
+            products=(
+                _product(
+                    spatial=SpatialCapabilities(
+                        resolutions=(0.1, 0.25),
+                        default_resolution=0.25,
+                    )
+                ),
+            ),
+        )
+
+        resolved = capabilities.resolve_request(
+            _request(qualifiers={"version": "v1"})
+        )
+
+        assert resolved.resolution == 0.25
 
     def test_resolves_default_aggregations_and_preserves_overrides(self):
         product = _product(

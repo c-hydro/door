@@ -235,6 +235,7 @@ class DataSource(ABC):
                 if len(methods) == 1
             },
             "bounds": request.bounds,
+            "resolution": request.resolution,
             "qualifiers": request.qualifiers,
         }
         if len(product.publication_states) == 1:

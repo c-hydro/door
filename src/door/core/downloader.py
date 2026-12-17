@@ -44,6 +44,7 @@ class DOORDownloader:
         variables: Sequence[str] | None = None,
         bounds: sp.BoundingBox | list[float] | tuple[float] | Dataset | str | None = None,
         destination: Dataset | Mapping | str | None = None,
+        resolution: str | int | float | None = None,
         temporal_frequency: str | None = None,
         aggregations: Mapping | None = None,
         qualifiers: Mapping | None = None,
@@ -61,6 +62,7 @@ class DOORDownloader:
                 requests select every variable advertised by their selected product.
             bounds: Optional spatial bounds retained as a request default.
             destination: Optional d3tools destination used by persistence calls.
+            resolution: Optional output grid resolution retained as a request default.
             temporal_frequency: Optional output frequency retained as a request default.
             aggregations: Optional variable-to-aggregation defaults. Each value may
                 select one method or a sequence of methods.
@@ -92,6 +94,7 @@ class DOORDownloader:
             "product": product,
             "variables": self._copy_option_value(variables),
             "bounds": None,
+            "resolution": resolution,
             "temporal_frequency": temporal_frequency,
             "aggregations": self._copy_option_value(aggregations or {}),
             "qualifiers": self._copy_option_value(qualifiers or {}),
@@ -227,6 +230,7 @@ class DOORDownloader:
         *,
         product=_UNSET,
         variables=_UNSET,
+        resolution=_UNSET,
         temporal_frequency=_UNSET,
         aggregations: Mapping | None = None,
         qualifiers: Mapping | None = None,
@@ -245,6 +249,7 @@ class DOORDownloader:
             variables: Optional call-specific variable sequence. If neither the call
                 nor facade defaults provide one, all variables from the selected
                 product capabilities are used.
+            resolution: Optional call-specific output grid resolution.
             temporal_frequency: Optional call-specific output frequency.
             aggregations: Temporal aggregation overrides merged by variable. Each
                 value may select one method or a sequence of methods.
@@ -278,11 +283,17 @@ class DOORDownloader:
             if temporal_frequency is _UNSET
             else temporal_frequency
         )
+        selected_resolution = (
+            self._request_defaults["resolution"]
+            if resolution is _UNSET
+            else resolution
+        )
         return DownloadRequest(
             product=selected_product,
             variables=self._copy_option_value(selected_variables),
             time=normalized_time,
             bounds=bounds,
+            resolution=selected_resolution,
             temporal_frequency=selected_frequency,
             aggregations=self._merge_request_mapping(
                 "aggregations", self._request_defaults["aggregations"], aggregations
@@ -328,6 +339,7 @@ class DOORDownloader:
         *,
         product=_UNSET,
         variables=_UNSET,
+        resolution=_UNSET,
         temporal_frequency=_UNSET,
         aggregations: Mapping | None = None,
         qualifiers: Mapping | None = None,
@@ -340,6 +352,7 @@ class DOORDownloader:
             space_bounds: Optional call-specific bounds.
             product: Optional call-specific product, including an explicit `None`.
             variables: Optional call-specific variable sequence.
+            resolution: Optional call-specific output grid resolution.
             temporal_frequency: Optional call-specific output frequency.
             aggregations: Temporal aggregation overrides merged by variable.
             qualifiers: Identity qualifier overrides.
@@ -362,6 +375,7 @@ class DOORDownloader:
             space_bounds,
             product=product,
             variables=variables,
+            resolution=resolution,
             temporal_frequency=temporal_frequency,
             aggregations=aggregations,
             qualifiers=qualifiers,

@@ -186,6 +186,7 @@ downloader = DOORDownloader(
     source="ecmwf-opendata",
     product="ifs-control",
     bounds=[8, 38.5, 10, 41.5],
+    resolution=0.1,
     options={"max_lead_hours": 144},
 )
 issues = TimeRange(
@@ -207,8 +208,9 @@ requested maximum of 144 hours; 06 and 18 UTC runs are capped at 90 hours. Array
 
 The Open Data client can remotely select GRIB messages by parameter and step but does
 not implement its `area` post-processing keyword. DOOR therefore downloads the selected
-global fields and crops them locally. The source currently fixes resolution at 0.25
-degrees; 0.1-degree retrieval and a public resolution selector are deferred.
+global fields and crops them locally. Set `resolution` to `0.1` or `0.25`; omitting it
+retains the 0.25-degree default. The 0.1-degree files are substantially larger, though
+DOOR still requests only the selected surface parameters and forecast steps.
 
 Direct `fetch()` consumption is the supported ECMWF interface. Forecast persistence
 through `get_data()` and d3tools datasets is not supported or covered by this source's

@@ -82,7 +82,7 @@ def test_temperature_methods_share_one_monthly_open_and_close(monkeypatch):
         {"temperature": "max"},
         {"temperature": "mean"},
     ]
-    assert all(item.metadata["resolution"] == 0.375 for item in items)
+    assert all(item.identity.resolution == 0.375 for item in items)
 
 
 def test_early_result_close_releases_open_monthly_dataset(monkeypatch):
