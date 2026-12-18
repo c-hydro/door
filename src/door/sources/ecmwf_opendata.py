@@ -386,17 +386,43 @@ def _retrieve_issue(client, request: Mapping[str, Any], target: Path):
 
 
 def _open_grib(path: Path) -> xr.Dataset:
-    """Open one staged GRIB without leaving a persistent cfgrib index."""
+    """Open and combine compatible groups from one staged GRIB."""
     try:
-        return xr.open_dataset(
+        import cfgrib
+
+        datasets = cfgrib.open_datasets(
             path,
-            engine="cfgrib",
             backend_kwargs={"indexpath": ""},
         )
     except ModuleNotFoundError:
         raise
     except Exception as error:
         raise DecodeError(f"unable to decode ECMWF GRIB: {path.name}") from error
+
+    try:
+        decoded = xr.merge(
+            [
+                dataset.drop_vars(
+                    ["heightAboveGround", "surface"],
+                    errors="ignore",
+                )
+                for dataset in datasets
+            ],
+            compat="no_conflicts",
+            join="exact",
+            combine_attrs="drop_conflicts",
+        )
+    except Exception as error:
+        for dataset in datasets:
+            dataset.close()
+        raise DecodeError(f"unable to decode ECMWF GRIB: {path.name}") from error
+
+    def close() -> None:
+        for dataset in datasets:
+            dataset.close()
+
+    decoded.set_close(close)
+    return decoded
 
 
 def _normalize_run(
@@ -464,7 +490,7 @@ def _transform_variable(
         output.attrs["units"] = "m s-1"
     elif transformation == "precipitation":
         _require_units(fields[0], {"m"}, variable)
-        output = _validate_increments(decumulate(fields[0]) * 1000.0, variable)
+        output = _validate_increments(decumulate(fields[0]), variable) * 1000.0
         output.attrs["units"] = "mm"
     elif transformation == "radiation":
         _require_units(fields[0], {"J m**-2", "J m-2"}, variable)
@@ -473,7 +499,7 @@ def _transform_variable(
             coords={"time": fields[0].time},
             dims=("time",),
         )
-        output = _validate_increments(decumulate(fields[0]) / intervals, variable)
+        output = _validate_increments(decumulate(fields[0]), variable) / intervals
         output.attrs["units"] = "W m-2"
     else:  # pragma: no cover - specifications are module-owned constants
         raise RuntimeError(f"unknown ECMWF transformation: {transformation}")

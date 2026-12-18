@@ -1,6 +1,7 @@
 """Offline contract tests for the ECMWF Open Data forecast source."""
 
 import datetime as dt
+import sys
 from types import SimpleNamespace
 
 import numpy as np
@@ -101,11 +102,11 @@ def _decoded_dataset(issue_time, steps, *, include_y=True, include_derived=False
 
 
 def _write_grib_fixture(path):
-    """Write a tiny two-variable, two-step GRIB2 run with ecCodes."""
+    """Write a tiny mixed-level, two-step GRIB2 run with ecCodes."""
     import eccodes
 
     with path.open("wb") as stream:
-        for parameter in ("10u", "10v"):
+        for parameter in ("10u", "10v", "2t", "tp"):
             for step in (3, 6):
                 message = eccodes.codes_grib_new_from_samples("regular_ll_sfc_grib2")
                 try:
@@ -635,13 +636,23 @@ def test_real_cfgrib_fixture_decodes_and_normalizes(tmp_path):
     with ecmwf_opendata._open_grib(path) as dataset:
         arrays = ecmwf_opendata._normalize_run(
             dataset,
-            ("windspeed_10m_x", "windspeed_10m_y"),
+            (
+                "windspeed_10m_x",
+                "windspeed_10m_y",
+                "temperature_2m",
+                "precipitation",
+            ),
             dt.datetime(2026, 12, 17),
             (3, 6),
             BoundingBox(-1, -1, 1, 1),
         )
 
-    assert tuple(arrays) == ("windspeed_10m_x", "windspeed_10m_y")
+    assert tuple(arrays) == (
+        "windspeed_10m_x",
+        "windspeed_10m_y",
+        "temperature_2m",
+        "precipitation",
+    )
     assert arrays["windspeed_10m_x"].dims == ("time", "lat", "lon")
     assert arrays["windspeed_10m_x"].shape == (2, 3, 3)
     assert arrays["windspeed_10m_x"].attrs["units"] == "m s**-1"
@@ -650,6 +661,48 @@ def test_real_cfgrib_fixture_decodes_and_normalizes(tmp_path):
         [6.0, 6.0, 6.0],
         [6.0, 6.0, 6.0],
     ]
+    assert arrays["temperature_2m"].attrs["units"] == "C"
+    assert arrays["temperature_2m"].isel(time=0, lat=0, lon=0).item() == pytest.approx(
+        -270.15
+    )
+    assert arrays["precipitation"].attrs["units"] == "mm"
+    assert arrays["precipitation"][:, 0, 0].values.tolist() == pytest.approx([3000, 3000])
+
+
+def test_open_grib_closes_every_group_when_merge_fails(monkeypatch, tmp_path):
+    closed = []
+    first = xr.Dataset({"a": ("x", [1])}, coords={"x": [0]})
+    second = xr.Dataset({"b": ("x", [2])}, coords={"x": [1]})
+    first.set_close(lambda: closed.append("first"))
+    second.set_close(lambda: closed.append("second"))
+    monkeypatch.setitem(
+        sys.modules,
+        "cfgrib",
+        SimpleNamespace(open_datasets=lambda *args, **kwargs: [first, second]),
+    )
+
+    with pytest.raises(ecmwf_opendata.DecodeError, match="unable to decode"):
+        ecmwf_opendata._open_grib(tmp_path / "run.grib2")
+
+    assert closed == ["first", "second"]
+
+
+def test_open_grib_closes_every_group_on_normal_completion(monkeypatch, tmp_path):
+    closed = []
+    first = xr.Dataset({"a": ("x", [1])}, coords={"x": [0]})
+    second = xr.Dataset({"b": ("x", [2])}, coords={"x": [0]})
+    first.set_close(lambda: closed.append("first"))
+    second.set_close(lambda: closed.append("second"))
+    monkeypatch.setitem(
+        sys.modules,
+        "cfgrib",
+        SimpleNamespace(open_datasets=lambda *args, **kwargs: [first, second]),
+    )
+
+    with ecmwf_opendata._open_grib(tmp_path / "run.grib2") as dataset:
+        assert tuple(dataset.data_vars) == ("a", "b")
+
+    assert closed == ["first", "second"]
 
 
 @pytest.mark.parametrize(
