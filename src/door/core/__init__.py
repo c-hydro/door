@@ -49,6 +49,7 @@ from .persistence import (
     save_to_d3dataset,
 )
 from .registry import DataSourceRegistry, data_source_registry
+from .representation import DataRepresentation
 from .request import DownloadRequest
 from .result import (
     AbsenceEvent,
@@ -79,6 +80,7 @@ __all__ = [
     "DecodeError",
     "DataIdentity",
     "DataItem",
+    "DataRepresentation",
     "DownloadContext",
     "DownloadRequest",
     "DownloadResult",

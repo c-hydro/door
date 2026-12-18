@@ -117,6 +117,7 @@ class TestDataIdentity:
             partition=" west ",
             publication_state=PublicationState.PRELIMINARY,
             temporal_frequency="daily",
+            resolution=" native ",
         )
 
         assert identity.source == "example"
@@ -125,6 +126,7 @@ class TestDataIdentity:
         assert identity.partition == "west"
         assert identity.publication_state is PublicationState.PRELIMINARY
         assert identity.temporal_frequency == "d"
+        assert identity.resolution == "native"
 
     def test_product_and_partition_may_be_omitted(self):
         identity = _monitoring_identity(product=None, partition=None)
@@ -140,6 +142,7 @@ class TestDataIdentity:
             ("partition", ""),
             ("variables", []),
             ("variables", ["rain", "rain"]),
+            ("resolution", True),
         ],
     )
     def test_invalid_names_are_rejected(self, field, value):

@@ -6,7 +6,7 @@ import pytest
 from d3tools.spatial import BoundingBox
 from d3tools.timestepping import Day, TimeRange
 
-from door.core import DownloadRequest, RequestValidationError
+from door.core import DataRepresentation, DownloadRequest, RequestValidationError
 
 
 def _request(**overrides):
@@ -27,18 +27,29 @@ class TestDownloadRequest:
 
         assert request.product is None
         assert request.bounds.bbox == (-180, -90, 180, 90)
+        assert request.resolution is None
         assert request.temporal_frequency is None
         assert request.aggregations == {}
         assert request.qualifiers == {}
         assert request.options == {}
+        assert request.representation is DataRepresentation.SEPARATE
+
+    def test_normalizes_string_representation(self):
+        assert _request(representation="dataset").representation is DataRepresentation.DATASET
+
+    def test_rejects_unknown_representation(self):
+        with pytest.raises(RequestValidationError, match="representation"):
+            _request(representation="archive")
 
     def test_normalizes_temporal_and_spatial_selectors(self):
         request = _request(
+            resolution=" native ",
             temporal_frequency=" daily ",
             aggregations={"rain": " sum "},
         )
 
         assert request.temporal_frequency == "d"
+        assert request.resolution == "native"
         assert request.aggregations == {"rain": ("sum",)}
 
     def test_normalizes_multiple_aggregation_methods_in_requested_order(self):
@@ -84,6 +95,9 @@ class TestDownloadRequest:
         [
             ("temporal_frequency", ""),
             ("temporal_frequency", 1),
+            ("resolution", ""),
+            ("resolution", True),
+            ("resolution", object()),
         ],
     )
     def test_rejects_invalid_named_selectors(self, field, value):

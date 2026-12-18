@@ -8,6 +8,7 @@ from d3tools.spatial import BoundingBox
 from d3tools.timestepping import TimeRange
 
 from door.core import (
+    DataRepresentation,
     DataSource,
     DataSourceRegistry,
     ProductCapabilities,
@@ -55,6 +56,7 @@ def facade():
         product="analysis",
         variables=["rain"],
         bounds=BoundingBox(0, 1, 2, 3),
+        resolution=0.25,
         temporal_frequency="hourly",
         qualifiers={"version": "v1"},
         options={"retry": 2, "headers": {"accept": "netcdf"}},
@@ -73,9 +75,17 @@ def test_defaults_build_a_fresh_immutable_request(facade):
     assert first.product == "analysis"
     assert first.variables == ("rain",)
     assert first.bounds.bbox == (0, 1, 2, 3)
+    assert first.resolution == 0.25
     assert first.temporal_frequency == "h"
     assert first.qualifiers == {"version": "v1"}
     assert first.options == {"retry": 2, "headers": {"accept": "netcdf"}}
+    assert first.representation is DataRepresentation.SEPARATE
+
+
+def test_representation_default_can_be_overridden_per_call(facade):
+    request = facade.build_request(_time_range(), representation="dataset")
+
+    assert request.representation is DataRepresentation.DATASET
 
 
 def test_call_overrides_replace_scalars_and_merge_mappings(facade):
@@ -86,6 +96,7 @@ def test_call_overrides_replace_scalars_and_merge_mappings(facade):
         BoundingBox(10, 11, 12, 13),
         product=None,
         variables=["temperature"],
+        resolution=0.1,
         temporal_frequency="daily",
         aggregations={"rain": "sum"},
         qualifiers=qualifiers,
@@ -95,6 +106,7 @@ def test_call_overrides_replace_scalars_and_merge_mappings(facade):
     assert request.product is None
     assert request.variables == ("temperature",)
     assert request.bounds.bbox == (10, 11, 12, 13)
+    assert request.resolution == 0.1
     assert request.temporal_frequency == "d"
     assert request.aggregations == {"rain": ("sum",)}
     assert request.qualifiers == {"version": "v2", "level": "surface"}
@@ -121,18 +133,16 @@ def test_caller_mappings_and_retained_defaults_are_isolated(facade):
     qualifiers = {"level": ["surface"]}
     options = {"headers": {"accept": ["json"]}}
 
-    request = facade.build_request(
-        _time_range(), qualifiers=qualifiers, options=options
-    )
+    request = facade.build_request(_time_range(), qualifiers=qualifiers, options=options)
     qualifiers["level"].append("height")
     options["headers"]["accept"].append("xml")
 
     assert request.qualifiers["level"] == ("surface",)
     assert request.options["headers"]["accept"] == ("json",)
     assert facade._request_defaults["bounds"].bbox == original_defaults["bounds"].bbox
-    assert {
-        key: value for key, value in facade._request_defaults.items() if key != "bounds"
-    } == {key: value for key, value in original_defaults.items() if key != "bounds"}
+    assert {key: value for key, value in facade._request_defaults.items() if key != "bounds"} == {
+        key: value for key, value in original_defaults.items() if key != "bounds"
+    }
 
 
 def test_failed_validation_does_not_change_later_requests(facade):

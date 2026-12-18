@@ -77,9 +77,7 @@ class DataSource(ABC):
             the returned result is entered and iterated.
         """
         resolved_request = self.resolve_request(request)
-        result = DownloadResult(
-            lambda context: self._build_items(resolved_request, context)
-        )
+        result = DownloadResult(lambda context: self._build_items(resolved_request, context))
         result._resolved_request = resolved_request
         return result
 
@@ -195,7 +193,10 @@ class DataSource(ABC):
         Returns:
             Pairs containing a payload and a string-keyed mapping. Identity field
             names override values derived from the request; other keys become item
-            metadata. When a request selects multiple aggregations for a variable,
+            metadata. The separate representation yields one concrete output per
+            pair; supported dataset representations group all concrete outputs for
+            one logical timestep or issue. When a request selects multiple
+            aggregations for a variable,
             each output containing that variable must override `aggregations` with
             one concrete selected method. Monitoring outputs must provide `valid_time`
             and must provide `publication_state` when the selected product supports
@@ -235,6 +236,7 @@ class DataSource(ABC):
                 if len(methods) == 1
             },
             "bounds": request.bounds,
+            "resolution": request.resolution,
             "qualifiers": request.qualifiers,
         }
         if len(product.publication_states) == 1:
@@ -283,17 +285,11 @@ class DataSource(ABC):
             if not isinstance(attributes, Mapping) or any(
                 not isinstance(key, str) for key in attributes
             ):
-                raise DataValidationError(
-                    "source output attributes must be a string-keyed mapping"
-                )
+                raise DataValidationError("source output attributes must be a string-keyed mapping")
 
             identity_values = dict(common_identity)
             identity_values.update(
-                {
-                    key: value
-                    for key, value in attributes.items()
-                    if key in identity_fields
-                }
+                {key: value for key, value in attributes.items() if key in identity_fields}
             )
             missing = required_fields.difference(identity_values)
             if missing:
@@ -305,18 +301,22 @@ class DataSource(ABC):
             item_aggregations = identity_values["aggregations"]
             for variable in item_variables:
                 requested_methods = request.aggregations.get(variable, ())
-                if (
-                    len(requested_methods) > 1
-                    and item_aggregations.get(variable) not in requested_methods
+                selected_methods = item_aggregations.get(variable)
+                selected_methods = (
+                    (selected_methods,)
+                    if isinstance(selected_methods, str)
+                    else tuple(selected_methods or ())
+                )
+                if len(requested_methods) > 1 and (
+                    not selected_methods
+                    or any(method not in requested_methods for method in selected_methods)
                 ):
                     raise DataValidationError(
                         "source output must identify one requested aggregation for "
                         f"multi-aggregation variable '{variable}'"
                     )
             metadata = {
-                key: value
-                for key, value in attributes.items()
-                if key not in identity_fields
+                key: value for key, value in attributes.items() if key not in identity_fields
             }
             yield item_type(
                 identity_type(**identity_values),

@@ -16,6 +16,7 @@ from .errors import (
     UnsupportedSelectionError,
 )
 from .items import PublicationState
+from .representation import DataRepresentation
 from .request import DownloadRequest
 
 
@@ -104,19 +105,13 @@ class OptionCapability:
     def __post_init__(self) -> None:
         """Validate the option declaration and freeze its default value."""
         object.__setattr__(self, "name", _configuration_name(self.name, "name"))
-        value_types = (
-            self.value_type if isinstance(self.value_type, tuple) else (self.value_type,)
-        )
+        value_types = self.value_type if isinstance(self.value_type, tuple) else (self.value_type,)
         if not value_types or any(not isinstance(value, type) for value in value_types):
-            raise ConfigurationError(
-                "'value_type' must be a type or non-empty tuple of types"
-            )
+            raise ConfigurationError("'value_type' must be a type or non-empty tuple of types")
         if len(set(value_types)) != len(value_types):
             raise ConfigurationError("'value_type' cannot contain duplicates")
         if not isinstance(self.default, value_types):
-            raise ConfigurationError(
-                f"default for option '{self.name}' must have an accepted type"
-            )
+            raise ConfigurationError(f"default for option '{self.name}' must have an accepted type")
         object.__setattr__(self, "value_type", value_types)
         try:
             default = freeze_value(self.default, self.name)
@@ -164,9 +159,7 @@ class TemporalCapabilities:
                 "weekly frequency is not supported by d3tools timestep generation"
             )
         if len(set(frequencies)) != len(frequencies):
-            raise ConfigurationError(
-                "'frequencies' cannot contain equivalent time-unit aliases"
-            )
+            raise ConfigurationError("'frequencies' cannot contain equivalent time-unit aliases")
         object.__setattr__(self, "frequencies", frequencies)
         if self.default_frequency is not None:
             configured_default = _configuration_name(
@@ -176,9 +169,7 @@ class TemporalCapabilities:
             try:
                 default = find_unit_of_time(configured_default)
             except (KeyError, TypeError, ValueError) as error:
-                raise ConfigurationError(
-                    f"invalid default temporal frequency: {error}"
-                ) from error
+                raise ConfigurationError(f"invalid default temporal frequency: {error}") from error
             if default not in self.frequencies:
                 raise ConfigurationError(
                     "'default_frequency' must be one of the supported frequencies"
@@ -204,15 +195,15 @@ class TemporalCapabilities:
                 f"default_aggregations.{variable}",
             )
             if method not in aggregations.get(variable, ()):
-                raise ConfigurationError(
-                    f"default aggregation for '{variable}' must be supported"
-                )
+                raise ConfigurationError(f"default aggregation for '{variable}' must be supported")
             default_aggregations[variable] = method
         object.__setattr__(
             self,
             "default_aggregations",
             MappingProxyType(default_aggregations),
         )
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SpatialCapabilities:
     """Declare spatial coverage and output selection supported by a product.
@@ -221,6 +212,7 @@ class SpatialCapabilities:
         coverage: Optional known static spatial extent.
         coordinate_reference_systems: CRS identifiers exposed by the product.
         resolutions: Resolution identifiers or numeric cell sizes.
+        default_resolution: Resolution selected when a request omits one.
 
     Raises:
         ConfigurationError: If values have invalid types or duplicate names.
@@ -229,14 +221,13 @@ class SpatialCapabilities:
     coverage: BoundingBox | None = None
     coordinate_reference_systems: Sequence[str] = ()
     resolutions: Sequence[str | int | float] = ()
+    default_resolution: str | int | float | None = None
 
     def __post_init__(self) -> None:
         """Validate and defensively copy spatial capability values."""
         if self.coverage is not None:
             if not isinstance(self.coverage, BoundingBox):
-                raise ConfigurationError(
-                    "'coverage' must be a d3tools BoundingBox or None"
-                )
+                raise ConfigurationError("'coverage' must be a d3tools BoundingBox or None")
             object.__setattr__(
                 self,
                 "coverage",
@@ -256,6 +247,8 @@ class SpatialCapabilities:
             "resolutions",
             _configuration_resolutions(self.resolutions),
         )
+        if self.default_resolution is not None and self.default_resolution not in self.resolutions:
+            raise ConfigurationError("'default_resolution' must be one of 'resolutions'")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -268,6 +261,7 @@ class ProductCapabilities:
         variables: Variables available for direct selection.
         temporal: Supported temporal outputs and aggregations.
         spatial: Spatial coverage and selection capabilities.
+        representations: Result representations supported by this product.
         default: Whether an omitted request product selects this product.
         qualifiers: Additional source-specific identity dimensions.
         publication_states: Publication states the product may yield.
@@ -281,6 +275,7 @@ class ProductCapabilities:
     variables: Sequence[str]
     temporal: TemporalCapabilities
     spatial: SpatialCapabilities = field(default_factory=SpatialCapabilities)
+    representations: Sequence[DataRepresentation] = (DataRepresentation.SEPARATE,)
     default: bool = False
     qualifiers: Sequence[QualifierCapability] = ()
     publication_states: Sequence[PublicationState] = (PublicationState.FINAL,)
@@ -299,6 +294,16 @@ class ProductCapabilities:
             raise ConfigurationError("'temporal' must be TemporalCapabilities")
         if not isinstance(self.spatial, SpatialCapabilities):
             raise ConfigurationError("'spatial' must be SpatialCapabilities")
+        object.__setattr__(
+            self,
+            "representations",
+            _unique_typed_values(
+                self.representations,
+                DataRepresentation,
+                "representations",
+                key=lambda value: value.value,
+            ),
+        )
         if not isinstance(self.default, bool):
             raise ConfigurationError("'default' must be a boolean")
         object.__setattr__(
@@ -340,6 +345,20 @@ class ProductCapabilities:
         if unknown_variables:
             names = ", ".join(sorted(unknown_variables))
             raise RequestValidationError(f"unsupported variables: {names}")
+        if request.representation not in self.representations:
+            raise UnsupportedSelectionError(
+                f"unsupported data representation: {request.representation.value}"
+            )
+
+        if request.resolution is not None:
+            if not self.spatial.resolutions:
+                raise UnsupportedSelectionError(
+                    f"resolution is not selectable for product {self.name!r}"
+                )
+            if request.resolution not in self.spatial.resolutions:
+                raise UnsupportedSelectionError(
+                    f"unsupported spatial resolution: {request.resolution!r}"
+                )
 
         qualifier_specs = {value.name: value for value in self.qualifiers}
         unknown_qualifiers = set(request.qualifiers).difference(qualifier_specs)
@@ -357,22 +376,16 @@ class ProductCapabilities:
         for name, value in request.qualifiers.items():
             allowed = qualifier_specs[name].values
             if allowed is not None and value not in allowed:
-                raise RequestValidationError(
-                    f"unsupported value for qualifier '{name}': {value!r}"
-                )
+                raise RequestValidationError(f"unsupported value for qualifier '{name}': {value!r}")
 
         frequency = request.temporal_frequency or self.temporal.default_frequency
         if frequency is None and len(self.temporal.frequencies) > 1:
             raise RequestValidationError("temporal frequency must be selected")
         if frequency is not None and frequency not in self.temporal.frequencies:
-            raise UnsupportedSelectionError(
-                f"unsupported temporal frequency: {frequency}"
-            )
+            raise UnsupportedSelectionError(f"unsupported temporal frequency: {frequency}")
         for variable, methods in request.aggregations.items():
             if variable not in request.variables:
-                raise RequestValidationError(
-                    f"aggregation variable '{variable}' is not requested"
-                )
+                raise RequestValidationError(f"aggregation variable '{variable}' is not requested")
             supported = self.temporal.aggregations.get(variable, ())
             for method in methods:
                 if method not in supported:
@@ -406,9 +419,7 @@ class SourceCapabilities:
     products: Sequence[ProductCapabilities]
     options: Sequence[OptionCapability] = ()
     aliases: Sequence[str] = ()
-    credential_mechanisms: Sequence[CredentialMechanism] = (
-        CredentialMechanism.NONE,
-    )
+    credential_mechanisms: Sequence[CredentialMechanism] = (CredentialMechanism.NONE,)
     optional_dependency_group: str | None = None
 
     def __post_init__(self) -> None:
@@ -490,18 +501,13 @@ class SourceCapabilities:
         for name, value in request.options.items():
             if not isinstance(value, option_specs[name].value_type):
                 expected = ", ".join(
-                    value_type.__name__
-                    for value_type in option_specs[name].value_type
+                    value_type.__name__ for value_type in option_specs[name].value_type
                 )
-                raise RequestValidationError(
-                    f"option '{name}' must have type: {expected}"
-                )
+                raise RequestValidationError(f"option '{name}' must have type: {expected}")
         if request.product is None:
             defaults = [product for product in self.products if product.default]
             if not defaults:
-                raise RequestValidationError(
-                    f"source '{self.source}' requires an explicit product"
-                )
+                raise RequestValidationError(f"source '{self.source}' requires an explicit product")
             product = defaults[0]
         else:
             matches = [
@@ -527,7 +533,8 @@ class SourceCapabilities:
 
         Returns:
             The original request when no defaults are needed, otherwise a new request
-            containing declared option, temporal-frequency, and aggregation defaults.
+            containing declared resolution, option, temporal-frequency, and aggregation
+            defaults.
 
         Raises:
             RequestValidationError: If product, variable, qualifier, or required
@@ -539,6 +546,9 @@ class SourceCapabilities:
         temporal_frequency = request.temporal_frequency
         if temporal_frequency is None:
             temporal_frequency = product.temporal.default_frequency
+        resolution = request.resolution
+        if resolution is None:
+            resolution = product.spatial.default_resolution
         aggregations = dict(request.aggregations)
         for variable in request.variables:
             default_aggregation = product.temporal.default_aggregations.get(variable)
@@ -548,12 +558,14 @@ class SourceCapabilities:
         options.update(request.options)
         if (
             temporal_frequency == request.temporal_frequency
+            and resolution == request.resolution
             and aggregations == request.aggregations
             and options == request.options
         ):
             return request
         return replace(
             request,
+            resolution=resolution,
             temporal_frequency=temporal_frequency,
             aggregations=aggregations,
             options=options,
@@ -579,9 +591,7 @@ def _configuration_names(
     try:
         names = tuple(_configuration_name(value, name) for value in values)
     except TypeError as error:
-        raise ConfigurationError(
-            f"'{name}' must be a sequence of strings"
-        ) from error
+        raise ConfigurationError(f"'{name}' must be a sequence of strings") from error
     if not names and not allow_empty:
         raise ConfigurationError(f"'{name}' cannot be empty")
     if len({value.casefold() for value in names}) != len(names):
@@ -607,9 +617,7 @@ def _unique_typed_values(
     if not normalized and not allow_empty:
         raise ConfigurationError(f"'{name}' cannot be empty")
     if any(not isinstance(value, expected_type) for value in normalized):
-        raise ConfigurationError(
-            f"'{name}' must contain only {expected_type.__name__} values"
-        )
+        raise ConfigurationError(f"'{name}' must contain only {expected_type.__name__} values")
     keys = [key(value) for value in normalized]
     if len(set(keys)) != len(keys):
         raise ConfigurationError(f"'{name}' cannot contain duplicates")
@@ -625,12 +633,9 @@ def _configuration_resolutions(values: object) -> tuple[str | int | float, ...]:
     except TypeError as error:
         raise ConfigurationError("'resolutions' must be a sequence") from error
     if any(
-        isinstance(value, bool) or not isinstance(value, (str, int, float))
-        for value in resolutions
+        isinstance(value, bool) or not isinstance(value, (str, int, float)) for value in resolutions
     ):
-        raise ConfigurationError(
-            "'resolutions' must contain only strings or numeric values"
-        )
+        raise ConfigurationError("'resolutions' must contain only strings or numeric values")
     if _contains_duplicates(resolutions):
         raise ConfigurationError("'resolutions' cannot contain duplicates")
     return resolutions
@@ -639,7 +644,5 @@ def _configuration_resolutions(values: object) -> tuple[str | int | float, ...]:
 def _contains_duplicates(values: Sequence[Any]) -> bool:
     """Return whether equality reveals duplicate values, including unhashable ones."""
     return any(
-        value == previous
-        for index, value in enumerate(values)
-        for previous in values[:index]
+        value == previous for index, value in enumerate(values) for previous in values[:index]
     )

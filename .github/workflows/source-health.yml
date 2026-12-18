@@ -127,3 +127,60 @@ jobs:
       - name: Fail the workflow when JRA is unhealthy
         if: steps.health.outcome == 'failure'
         run: exit 1
+
+  ecmwf-opendata:
+    name: ECMWF Open Data live health
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install ECMWF Open Data and test dependencies
+        run: python -m pip install ".[test,forecast-grib]"
+      - name: Check availability, GRIB decoding, and wind fields
+        id: health
+        continue-on-error: true
+        env:
+          DOOR_LIVE_SOURCE_TESTS: "1"
+        run: python -m pytest tests/live/test_ecmwf_opendata_health.py -q
+      - name: Create or update the ECMWF Open Data health issue
+        if: steps.health.outcome == 'failure'
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const title = "ECMWF Open Data source health check failed";
+            const {data: issues} = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: "open",
+              per_page: 100,
+            });
+            const existing = issues.find(issue => issue.title === title);
+            const body = [
+              `The scheduled ECMWF Open Data live check failed on ${new Date().toISOString()}.`,
+              "",
+              `Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              "",
+              "This can indicate provider downtime or a provider format/path change. Investigate before changing source status.",
+            ].join("\n");
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                body,
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+              });
+            }
+      - name: Fail the workflow when ECMWF Open Data is unhealthy
+        if: steps.health.outcome == 'failure'
+        run: exit 1

@@ -20,7 +20,13 @@ from door.sources import jra
 from door.sources.jra import JRADataSource
 
 
-def _request(*, variables=("temperature",), aggregations=None, end_day=2):
+def _request(
+    *,
+    variables=("temperature",),
+    aggregations=None,
+    end_day=2,
+    representation="separate",
+):
     return DownloadRequest(
         product="jra-3q",
         variables=variables,
@@ -31,6 +37,7 @@ def _request(*, variables=("temperature",), aggregations=None, end_day=2):
         bounds=BoundingBox(-2, -2, 2, 2),
         temporal_frequency="daily",
         aggregations={} if aggregations is None else aggregations,
+        representation=representation,
     )
 
 
@@ -82,7 +89,7 @@ def test_temperature_methods_share_one_monthly_open_and_close(monkeypatch):
         {"temperature": "max"},
         {"temperature": "mean"},
     ]
-    assert all(item.metadata["resolution"] == 0.375 for item in items)
+    assert all(item.identity.resolution == 0.375 for item in items)
 
 
 def test_early_result_close_releases_open_monthly_dataset(monkeypatch):
@@ -104,9 +111,7 @@ def test_precipitation_keeps_legacy_hourly_rate_conversion(monkeypatch):
     dataset = _dataset("tprate1have-sfc-fc-gauss", np.ones(24), hours=24)
     monkeypatch.setattr(jra, "_open_month_dataset", lambda url: dataset)
 
-    result = JRADataSource().fetch(
-        _request(variables=("precipitation",), end_day=1)
-    )
+    result = JRADataSource().fetch(_request(variables=("precipitation",), end_day=1))
     with result:
         item = next(iter(result))
         value = float(item.payload.mean())
@@ -114,6 +119,87 @@ def test_precipitation_keeps_legacy_hourly_rate_conversion(monkeypatch):
     assert value == pytest.approx(24 * 3600)
     assert item.identity.variables == ("precipitation",)
     assert item.identity.aggregations == {"precipitation": "sum"}
+
+
+def test_dataset_representation_groups_variables_and_aggregations(monkeypatch):
+    def open_month(url):
+        if "fcst_phy2m" in url:
+            return _dataset("tprate1have-sfc-fc-gauss", np.ones(24), hours=24)
+        values = np.arange(24, dtype=float) + 273.15
+        return _dataset("tmp2m-hgt-fc-gauss", values, hours=24)
+
+    monkeypatch.setattr(jra, "_open_month_dataset", open_month)
+    result = JRADataSource().fetch(
+        _request(
+            variables=("precipitation", "temperature"),
+            aggregations={
+                "precipitation": "sum",
+                "temperature": ("min", "max", "mean"),
+            },
+            end_day=1,
+            representation="dataset",
+        )
+    )
+
+    with result:
+        items = list(result)
+        field_names = list(items[0].payload.data_vars)
+
+    assert len(items) == 1
+    assert field_names == [
+        "precipitation",
+        "temperature_min",
+        "temperature_max",
+        "temperature_mean",
+    ]
+    assert items[0].identity.variables == ("precipitation", "temperature")
+    assert items[0].identity.aggregations == {
+        "precipitation": "sum",
+        "temperature": ("min", "max", "mean"),
+    }
+
+
+def test_dataset_field_name_uses_available_not_requested_aggregations(monkeypatch):
+    values = np.arange(24, dtype=float) + 273.15
+    monkeypatch.setattr(
+        jra,
+        "_open_month_dataset",
+        lambda url: _dataset("tmp2m-hgt-fc-gauss", values, hours=24),
+    )
+    result = JRADataSource().fetch(
+        _request(
+            aggregations={"temperature": "min"},
+            end_day=1,
+            representation="dataset",
+        )
+    )
+    with result:
+        item = next(iter(result))
+        field_names = list(item.payload.data_vars)
+
+    assert field_names == ["temperature_min"]
+
+
+def test_dataset_representation_does_not_yield_partial_timestep(monkeypatch):
+    def open_month(url):
+        if "fcst_surf" in url:
+            raise AssetNotPublished(url)
+        return _dataset("tprate1have-sfc-fc-gauss", np.ones(24), hours=24)
+
+    monkeypatch.setattr(jra, "_open_month_dataset", open_month)
+    result = JRADataSource().fetch(
+        _request(
+            variables=("precipitation", "temperature"),
+            end_day=1,
+            representation="dataset",
+        )
+    )
+
+    with result:
+        assert list(result) == []
+
+    assert len(result.events) == 1
+    assert result.events[0].scope["variable"] == "temperature"
 
 
 def test_incomplete_hourly_timestep_emits_absence(monkeypatch):
@@ -152,30 +238,24 @@ def test_missing_month_emits_one_absence_per_requested_timestep(monkeypatch):
         (
             "precipitation",
             "fcst_phy2m",
-            "jra3q.fcst_phy2m.0_1_52.tprate1have-sfc-fc-gauss."
-            "2024020100_2024022923.nc",
+            "jra3q.fcst_phy2m.0_1_52.tprate1have-sfc-fc-gauss.2024020100_2024022923.nc",
         ),
         (
             "temperature",
             "fcst_surf",
-            "jra3q.fcst_surf.0_0_0.tmp2m-hgt-fc-gauss."
-            "2024020100_2024022923.nc",
+            "jra3q.fcst_surf.0_0_0.tmp2m-hgt-fc-gauss.2024020100_2024022923.nc",
         ),
     ],
 )
-def test_monthly_urls_separate_catalog_and_advertised_access_paths(
-    variable, dataset, filename
-):
+def test_monthly_urls_separate_catalog_and_advertised_access_paths(variable, dataset, filename):
     specification = jra._VARIABLES[variable]
     month = Month(2024, 2)
 
     assert jra._monthly_catalog_url(specification, month) == (
-        "https://tds.gdex.ucar.edu/thredds/catalog/files/g/d640000/"
-        f"{dataset}/202402/catalog.xml"
+        f"https://tds.gdex.ucar.edu/thredds/catalog/files/g/d640000/{dataset}/202402/catalog.xml"
     )
     assert jra._monthly_url(specification, month) == (
-        "https://tds.gdex.ucar.edu/thredds/dodsC/files/d640000/"
-        f"{dataset}/202402/{filename}"
+        f"https://tds.gdex.ucar.edu/thredds/dodsC/files/d640000/{dataset}/202402/{filename}"
     )
 
 
@@ -224,8 +304,7 @@ def test_availability_uses_latest_complete_month_common_to_variables(monkeypatch
         def request(self, method, url):
             latest = "202402" if "fcst_phy2m" in url else "202401"
             response = _Response(
-                f'<a href="202312/catalog.html">old</a>'
-                f'<a href="{latest}/catalog.html">latest</a>'
+                f'<a href="202312/catalog.html">old</a><a href="{latest}/catalog.html">latest</a>'
             )
             responses.append(response)
             return response

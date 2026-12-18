@@ -19,6 +19,7 @@ from door.core import (
     AbsenceReason,
     AssetNotPublished,
     CredentialMechanism,
+    DataRepresentation,
     DataSource,
     DataValidationError,
     DownloadContext,
@@ -78,6 +79,12 @@ _VARIABLES = {
 }
 
 
+def _dataset_field_name(variable: str, aggregation: str) -> str:
+    """Return the stable dataset field name for one concrete JRA output."""
+    methods = JRADataSource.capabilities.products[0].temporal.aggregations[variable]
+    return variable if len(methods) == 1 else f"{variable}_{aggregation}"
+
+
 class JRADataSource(DataSource):
     """Retrieve and aggregate JRA-3Q precipitation and temperature fields."""
 
@@ -92,6 +99,10 @@ class JRADataSource(DataSource):
                 name=_PRODUCT,
                 default=True,
                 variables=tuple(_VARIABLES),
+                representations=(
+                    DataRepresentation.SEPARATE,
+                    DataRepresentation.DATASET,
+                ),
                 temporal=TemporalCapabilities(
                     frequencies=("day", "dekad", "month"),
                     default_frequency="month",
@@ -114,6 +125,64 @@ class JRADataSource(DataSource):
     )
 
     def _fetch_data(
+        self,
+        request: DownloadRequest,
+        context: DownloadContext,
+    ) -> Iterable[tuple[xr.DataArray | xr.Dataset, Mapping[str, Any]]]:
+        """Yield outputs separately or grouped by logical timestep."""
+        outputs = self._fetch_separate_data(request, context)
+        if request.representation is DataRepresentation.SEPARATE:
+            yield from outputs
+            return
+
+        grouped: dict[tuple[Any, Any], dict[str, tuple[xr.DataArray, str]]] = {}
+        timesteps: dict[tuple[Any, Any], TimeStep] = {}
+        for array, attributes in outputs:
+            timestep = attributes["valid_time"]
+            key = (timestep.start, timestep.end)
+            variable = attributes["variables"][0]
+            method = attributes["aggregations"][variable]
+            field_name = _dataset_field_name(variable, method)
+            grouped.setdefault(key, {})[field_name] = (
+                array,
+                attributes["provider_url"],
+            )
+            timesteps[key] = timestep
+
+        expected_fields = tuple(
+            _dataset_field_name(variable, method)
+            for variable in request.variables
+            for method in request.aggregations[variable]
+        )
+        aggregations = {
+            variable: (methods[0] if len(methods) == 1 else tuple(methods))
+            for variable, methods in request.aggregations.items()
+        }
+        for timestep in request.timesteps:
+            key = (timestep.start, timestep.end)
+            fields = grouped.get(key, {})
+            if any(field not in fields for field in expected_fields):
+                continue
+            arrays = {}
+            provider_urls = {}
+            for field in expected_fields:
+                array, url = fields[field]
+                array = array.copy(deep=False)
+                array.attrs = {**array.attrs, "provider_url": url}
+                arrays[field] = array
+                provider_urls[field] = url
+            yield (
+                xr.Dataset(arrays),
+                {
+                    "variables": request.variables,
+                    "aggregations": aggregations,
+                    "valid_time": timesteps[key],
+                    "provider_urls": provider_urls,
+                    "resolution": _RESOLUTION,
+                },
+            )
+
+    def _fetch_separate_data(
         self,
         request: DownloadRequest,
         context: DownloadContext,
@@ -174,13 +243,16 @@ class JRADataSource(DataSource):
                             continue
                         for method in request.aggregations[variable]:
                             aggregated = _aggregate(selected, method).load()
-                            yield aggregated, {
-                                "variables": (variable,),
-                                "aggregations": {variable: method},
-                                "valid_time": timestep,
-                                "provider_url": url,
-                                "resolution": _RESOLUTION,
-                            }
+                            yield (
+                                aggregated,
+                                {
+                                    "variables": (variable,),
+                                    "aggregations": {variable: method},
+                                    "valid_time": timestep,
+                                    "provider_url": url,
+                                    "resolution": _RESOLUTION,
+                                },
+                            )
 
     def get_last_published_ts(self, request: DownloadRequest) -> TimeStep:
         """Return the newest complete timestep common to selected JRA streams.
@@ -284,9 +356,7 @@ def _legacy_aggregations(
     variable_names = tuple(variables)
     method_values = methods if isinstance(methods, (list, tuple)) else (methods,)
     if len(method_values) != len(variable_names):
-        raise ValueError(
-            "legacy JRA 'agg_method' must contain one entry per selected variable"
-        )
+        raise ValueError("legacy JRA 'agg_method' must contain one entry per selected variable")
     return dict(zip(variable_names, method_values, strict=True))
 
 
@@ -297,10 +367,7 @@ def _group_timesteps_by_month(
     grouped: dict[tuple[int, int], list[TimeStep]] = defaultdict(list)
     for timestep in timesteps:
         grouped[(timestep.year, timestep.month)].append(timestep)
-    return tuple(
-        (Month(year, month), tuple(values))
-        for (year, month), values in grouped.items()
-    )
+    return tuple((Month(year, month), tuple(values)) for (year, month), values in grouped.items())
 
 
 def _monthly_url(variable: _Variable, month: Month) -> str:
@@ -312,8 +379,7 @@ def _monthly_url(variable: _Variable, month: Month) -> str:
         f"{_GRID_CODE}.{start:%Y%m%d}00_{end:%Y%m%d}{variable.end_hour:02d}.nc"
     )
     return (
-        f"{_THREDDS_ROOT}/dodsC/{_ACCESS_DATASET_ROOT}/{variable.dataset}/"
-        f"{start:%Y%m}/{filename}"
+        f"{_THREDDS_ROOT}/dodsC/{_ACCESS_DATASET_ROOT}/{variable.dataset}/{start:%Y%m}/{filename}"
     )
 
 
@@ -355,9 +421,7 @@ def _normalized_month_data(
 ) -> xr.DataArray:
     """Select, crop, normalize, and materialize one monthly provider variable."""
     if variable.array_name not in dataset:
-        raise DataValidationError(
-            f"JRA-3Q asset does not contain variable '{variable.array_name}'"
-        )
+        raise DataValidationError(f"JRA-3Q asset does not contain variable '{variable.array_name}'")
     data = dataset[variable.array_name]
     if "time" not in data.dims:
         raise DataValidationError("JRA-3Q variable does not contain a time dimension")
@@ -427,8 +491,6 @@ def _latest_catalog_month(transport: HTTPTransport, dataset: str) -> Month:
     finally:
         response.close()
     if not matches:
-        raise DataValidationError(
-            f"JRA-3Q catalog contains no recognizable monthly assets: {url}"
-        )
+        raise DataValidationError(f"JRA-3Q catalog contains no recognizable monthly assets: {url}")
     year, month = max((int(year), int(month)) for year, month in matches)
     return Month(year, month)

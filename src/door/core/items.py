@@ -94,9 +94,11 @@ class DataIdentity:
         publication_state: Provider publication state for the available data.
         temporal_frequency: Optional temporal frequency represented by the payload,
             normalized to a canonical d3tools unit code.
-        aggregations: Variables mapped to temporal aggregations used for the payload.
+        aggregations: Variables mapped to one concrete temporal aggregation or an
+            ordered tuple of concrete aggregations used for a combined payload.
         product: Optional source-defined dataset family or collection.
         bounds: Optional spatial extent covered by the payload.
+        resolution: Optional output grid resolution identifier or numeric cell size.
         partition: Optional independent spatial partition identifier. Internal request
             chunks that are mosaicked before delivery do not belong here.
         qualifiers: Additional validated dimensions affecting identity or destination
@@ -115,9 +117,10 @@ class DataIdentity:
     valid_time: TimeStep | TimeRange
     publication_state: PublicationState = PublicationState.FINAL
     temporal_frequency: str | None = None
-    aggregations: Mapping[str, str] = field(default_factory=dict)
+    aggregations: Mapping[str, str | Sequence[str]] = field(default_factory=dict)
     product: str | None = None
     bounds: BoundingBox | None = None
+    resolution: str | int | float | None = None
     partition: str | None = None
     qualifiers: Mapping[str, Any] = field(default_factory=dict)
 
@@ -141,13 +144,9 @@ class DataIdentity:
         object.__setattr__(self, "variables", variables)
 
         if not isinstance(self.valid_time, (TimeStep, TimeRange)):
-            raise DataValidationError(
-                "'valid_time' must be a d3tools TimeStep or TimeRange"
-            )
+            raise DataValidationError("'valid_time' must be a d3tools TimeStep or TimeRange")
         if self.valid_time.start > self.valid_time.end:
-            raise DataValidationError(
-                "'valid_time' start must not be after its end"
-            )
+            raise DataValidationError("'valid_time' start must not be after its end")
         object.__setattr__(
             self,
             "valid_time",
@@ -155,16 +154,11 @@ class DataIdentity:
         )
 
         if not isinstance(self.publication_state, PublicationState):
-            raise DataValidationError(
-                "'publication_state' must be a PublicationState"
-            )
+            raise DataValidationError("'publication_state' must be a PublicationState")
         if self.temporal_frequency is not None and (
-            not isinstance(self.temporal_frequency, str)
-            or not self.temporal_frequency.strip()
+            not isinstance(self.temporal_frequency, str) or not self.temporal_frequency.strip()
         ):
-            raise DataValidationError(
-                "'temporal_frequency' must be a non-empty string or None"
-            )
+            raise DataValidationError("'temporal_frequency' must be a non-empty string or None")
         if self.temporal_frequency is not None:
             try:
                 temporal_frequency = find_unit_of_time(self.temporal_frequency)
@@ -174,40 +168,61 @@ class DataIdentity:
                 ) from error
             if temporal_frequency == "w":
                 raise DataValidationError(
-                    "weekly temporal frequency is not supported by d3tools "
-                    "timestep generation"
+                    "weekly temporal frequency is not supported by d3tools timestep generation"
                 )
             object.__setattr__(self, "temporal_frequency", temporal_frequency)
         try:
             aggregations = freeze_mapping(self.aggregations, "aggregations")
         except RequestValidationError as error:
             raise DataValidationError(str(error)) from error
-        if any(
-            not isinstance(method, str) or not method.strip()
-            for method in aggregations.values()
-        ):
-            raise DataValidationError(
-                "'aggregations' values must be non-empty strings"
-            )
+        normalized_aggregations = {}
+        for variable, value in aggregations.items():
+            methods = (value,) if isinstance(value, str) else value
+            if isinstance(methods, (bytes, bytearray)):
+                methods = ()
+            try:
+                methods = tuple(methods)
+            except TypeError as error:
+                raise DataValidationError(
+                    "'aggregations' values must be strings or sequences of strings"
+                ) from error
+            if not methods or any(
+                not isinstance(method, str) or not method.strip() for method in methods
+            ):
+                raise DataValidationError("'aggregations' values must contain non-empty strings")
+            methods = tuple(method.strip() for method in methods)
+            if len(set(methods)) != len(methods):
+                raise DataValidationError("'aggregations' values cannot contain duplicates")
+            normalized_aggregations[variable] = methods[0] if len(methods) == 1 else methods
         object.__setattr__(
             self,
             "aggregations",
             freeze_mapping(
-                {key: method.strip() for key, method in aggregations.items()},
+                normalized_aggregations,
                 "aggregations",
             ),
         )
 
         if self.bounds is not None:
             if not isinstance(self.bounds, BoundingBox):
-                raise DataValidationError(
-                    "'bounds' must be a d3tools BoundingBox or None"
-                )
+                raise DataValidationError("'bounds' must be a d3tools BoundingBox or None")
             object.__setattr__(
                 self,
                 "bounds",
                 BoundingBox(*self.bounds.bbox, datum=self.bounds.crs),
             )
+
+        if isinstance(self.resolution, bool) or (
+            self.resolution is not None and not isinstance(self.resolution, (str, int, float))
+        ):
+            raise DataValidationError("'resolution' must be a non-empty string, a number, or None")
+        if isinstance(self.resolution, str):
+            resolution = self.resolution.strip()
+            if not resolution:
+                raise DataValidationError(
+                    "'resolution' must be a non-empty string, a number, or None"
+                )
+            object.__setattr__(self, "resolution", resolution)
 
         try:
             qualifiers = freeze_mapping(self.qualifiers, "qualifiers")
@@ -228,9 +243,7 @@ class MonitoringIdentity(DataIdentity):
         """Validate common fields and preserve a concrete destination timestep."""
         DataIdentity.__post_init__(self)
         if not isinstance(self.valid_time, TimeStep):
-            raise DataValidationError(
-                "monitoring 'valid_time' must be a d3tools TimeStep"
-            )
+            raise DataValidationError("monitoring 'valid_time' must be a d3tools TimeStep")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -261,9 +274,7 @@ class ForecastIdentity(DataIdentity):
         if self.lead_time < dt.timedelta(0):
             raise DataValidationError("'lead_time' cannot be negative")
         if self.issue_time + self.lead_time != self.valid_time.start:
-            raise DataValidationError(
-                "'issue_time' plus 'lead_time' must equal valid-time start"
-            )
+            raise DataValidationError("'issue_time' plus 'lead_time' must equal valid-time start")
         if not isinstance(self.ensemble, EnsembleIdentity):
             raise DataValidationError("'ensemble' must be an EnsembleIdentity")
 
@@ -299,9 +310,7 @@ class DataItem(Generic[PayloadT]):
         metadata: Mapping[str, Any] | None = None,
     ) -> None:
         if not isinstance(identity, self.identity_type):
-            raise DataValidationError(
-                f"'identity' must be a {self.identity_type.__name__}"
-            )
+            raise DataValidationError(f"'identity' must be a {self.identity_type.__name__}")
         if payload is None:
             raise DataValidationError("'payload' cannot be None")
         try:
@@ -384,7 +393,5 @@ def _identity_name(
         return None
     if not isinstance(value, str) or not value.strip():
         suffix = " or None" if allow_none else ""
-        raise DataValidationError(
-            f"'{name}' must be a non-empty string{suffix}"
-        )
+        raise DataValidationError(f"'{name}' must be a non-empty string{suffix}")
     return value.strip()

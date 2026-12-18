@@ -80,7 +80,7 @@ It declares:
 The request passes through three stages:
 
 1. `SourceCapabilities.resolve_request()` selects product defaults and materialises
-   declarative defaults such as frequency and options.
+   declarative defaults such as resolution, frequency, and options.
 2. `DataSource._resolve_request()` applies conditional, source-specific rules that the
    static schema cannot express cleanly.
 3. `SourceCapabilities.validate_request()` checks the resolved request again.
@@ -96,9 +96,17 @@ the source.
 
 When `variables` is omitted from `DOORDownloader`, the facade selects every variable
 declared by the chosen product. A source must still declare its variable catalogue
-accurately. Multi-variable providers may yield one variable at a time by overriding
-`variables` in the item attributes, or yield a combined payload when that is the
-declared representation.
+accurately. The default `separate` representation yields one item per concrete
+variable and aggregation output. Products that explicitly advertise the `dataset`
+representation may instead group every concrete output for one logical timestep or
+forecast issue in one `xarray.Dataset`. Dataset output is a direct-`fetch()` contract;
+the d3tools persistence path rejects it before provider I/O.
+
+A combined item is atomic: its identity names every requested source variable, and a
+source must not yield it when any selected component is absent. Variables with several
+aggregation methods need stable, unambiguous dataset field names. JRA uses
+`<variable>_<aggregation>` whenever the variable's capabilities expose multiple
+methods, even if a particular request selects only one.
 
 ## Retrieval, resources, and absence
 
@@ -197,6 +205,18 @@ Request aggregation values are normalized to ordered tuples. Each yielded item m
 still identify one concrete aggregation per contained variable so destination mapping
 remains unambiguous. The core rejects a source output that inherits an unresolved
 multi-method request identity.
+
+## What ECMWF Open Data establishes
+
+ECMWF Open Data is the first migrated forecast source. Request time selects issue
+cycles, while every output identity keeps issue time, valid range, first lead, and
+deterministic ensemble identity distinct. The source retrieves all requested variables
+for one issue together, decodes the staged GRIB once, and yields one complete run array
+per variable.
+
+This source supports direct `fetch()` consumption only. Its forecast arrays are not a
+supported d3tools persistence contract, and source acceptance does not include
+`get_data()` or a JSON persistence workflow.
 
 ## Migrate a legacy source
 

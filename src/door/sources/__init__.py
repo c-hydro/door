@@ -13,6 +13,12 @@ def _load_jra():
     return JRADataSource
 
 
+def _load_ecmwf_opendata():
+    from .ecmwf_opendata import ECMWFOpenDataSource
+
+    return ECMWFOpenDataSource
+
+
 def register_builtin_sources() -> None:
     """Register built-in migrated sources without importing provider modules."""
     available = data_source_registry.available_sources()
@@ -25,4 +31,9 @@ def register_builtin_sources() -> None:
         data_source_registry.register(
             "JRA",
             _load_jra,
+        )
+    if "ecmwf-opendata" not in available:
+        data_source_registry.register(
+            "ecmwf-opendata",
+            _load_ecmwf_opendata,
         )

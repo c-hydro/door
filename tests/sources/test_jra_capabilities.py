@@ -8,6 +8,7 @@ from d3tools.timestepping import TimeRange
 
 from door.core import (
     CredentialMechanism,
+    DataRepresentation,
     DownloadRequest,
     SupportStatus,
     UnsupportedSelectionError,
@@ -37,6 +38,10 @@ def test_capabilities_describe_experimental_public_jra_stream():
     assert product.name == "jra-3q"
     assert product.default
     assert product.variables == ("precipitation", "temperature")
+    assert product.representations == (
+        DataRepresentation.SEPARATE,
+        DataRepresentation.DATASET,
+    )
     assert product.spatial.coverage.bbox == (-180, -90, 180, 90)
     assert product.spatial.coordinate_reference_systems == ("EPSG:4326",)
     assert product.spatial.resolutions == (0.375,)
@@ -72,6 +77,4 @@ def test_supported_frequencies_validate(frequency):
 )
 def test_unsupported_variable_aggregations_are_rejected(variable, method):
     with pytest.raises(UnsupportedSelectionError, match="unsupported aggregation"):
-        JRADataSource().resolve_request(
-            _request(aggregations={variable: method})
-        )
+        JRADataSource().resolve_request(_request(aggregations={variable: method}))

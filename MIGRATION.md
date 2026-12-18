@@ -25,8 +25,9 @@ Being discoverable through `door.available_sources()` is not a stability claim.
 | --- | --- | --- | --- | --- | --- |
 | CHIRPS | Experimental | Monitoring | `raster` | Scheduled | `src/door/sources/chirps.py`, `tests/sources/test_chirps_*`, `tests/live/test_chirps_health.py` |
 | JRA | Experimental | Monitoring | `netcdf` | Scheduled | `src/door/sources/jra.py`, `tests/sources/test_jra_*`, `tests/live/test_jra_health.py` |
+| ECMWF Open Data | Experimental | Forecast | `forecast-grib` | Scheduled | `src/door/sources/ecmwf_opendata.py`, `tests/sources/test_ecmwf_opendata*`, `tests/live/test_ecmwf_opendata_health.py` |
 
-Neither migrated source is stable. Ownership and the complete stable-source acceptance
+No migrated source is stable. Ownership and the complete stable-source acceptance
 decision have not been recorded in a machine-readable source registry.
 
 ## Legacy-only sources
@@ -53,7 +54,6 @@ means compatibility availability, not certification against the new source contr
 | MODIS | `earthdata-hdf` | `door.legacy_sources.earthdata.viirsmodis_downloader` |
 | NOAA | `netcdf` | `door.legacy_sources.noaa.noaa_downloader` |
 | VIIRS | `earthdata-hdf` | `door.legacy_sources.earthdata.viirsmodis_downloader` |
-| ecmwf-opendata | `forecast-grib` | `door.legacy_sources.ecmwf_opendata.ecmwf_opendata_downloader` |
 
 No source in this table should be described as migrated or stable without completing
 the migration and acceptance process in `docs/tools/source-development.md`.
@@ -61,8 +61,9 @@ the migration and acceptance process in `docs/tools/source-development.md`.
 ## Current migration boundary
 
 The provider-independent core, facade routing, d3tools persistence, and d3tools JSON
-workflow seam are implemented. CHIRPS and JRA exercise the monitoring path. Forecast
-support remains experimental and no forecast provider has migrated to the new contract.
+workflow seam are implemented. CHIRPS and JRA exercise the monitoring path. ECMWF Open
+Data exercises direct forecast retrieval; forecast persistence remains unsupported and
+forecast support remains experimental.
 
 For the next source migration:
 

@@ -3,6 +3,7 @@
 from .base_downloaders import LegacyDownloader
 from .core.downloader import DOORDownloader, Downloader
 from .core.registry import data_source_registry
+from .core.representation import DataRepresentation
 from .legacy_sources.registry import (
     SOURCE_CLASS_NAMES,
     load_export,
@@ -22,8 +23,10 @@ def available_sources() -> tuple[str, ...]:
         source for source in _legacy_available_sources() if source not in migrated
     )
 
+
 __all__ = [
     "DOORDownloader",
+    "DataRepresentation",
     "Downloader",
     "LegacyDownloader",
     "available_sources",

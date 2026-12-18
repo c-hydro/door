@@ -137,6 +137,14 @@ that file once, crops and loads the requested region, and derives every requeste
 timestep and aggregation before closing it. An output is absent when its complete set
 of hourly samples is unavailable. Published assets are treated as final.
 
+Direct callers may select `representation="dataset"` to receive one `xarray.Dataset`
+per output timestep instead of separate arrays. Precipitation uses the field name
+`precipitation`. Because temperature supports several available aggregations, its
+fields are always named `temperature_min`, `temperature_max`, or `temperature_mean`,
+including when only one method is selected. A combined timestep is yielded only when
+all selected components are available. This representation is not supported by
+d3tools persistence.
+
 The legacy `options` form can be converted explicitly with
 `translate_legacy_configuration()`. Registry routing does not apply this translation
 automatically, so applications can inspect and persist the migrated configuration
@@ -167,6 +175,80 @@ downloader = DOORDownloader.from_options(
 Availability discovery reads the THREDDS catalog for each selected variable and uses
 the newest complete month common to all selected streams. No credentials are required
 for the current public endpoint.
+
+## ECMWF Open Data forecasts
+
+ECMWF Open Data is registered under source `ecmwf-opendata` with the default product
+`ifs-control`. It retrieves anonymous IFS control forecasts for precipitation,
+2 m temperature, downward short-wave radiation, 2 m relative humidity, combined
+10 m wind speed, and the 10 m U and V wind components. The request time is an
+inclusive range of forecast issue times, not valid times. Supported issues occur
+at 00, 06, 12, and 18 UTC.
+
+| Variable | Output |
+|---|---|
+| `precipitation` | Three-hour interval total in `mm` |
+| `temperature_2m` | Instantaneous 2 m temperature in `C` |
+| `solar_radiation_downwards` | Three-hour mean downward flux in `W m-2` |
+| `relative_humidity_2m` | Derived 2 m relative humidity in `%` |
+| `windspeed_10m` | Derived scalar 10 m wind speed in `m s-1` |
+| `windspeed_10m_x` | Instantaneous 10 m U component in `m s-1` |
+| `windspeed_10m_y` | Instantaneous 10 m V component in `m s-1` |
+
+```python
+import datetime as dt
+
+from d3tools.timestepping import TimeRange
+from door import DOORDownloader
+
+downloader = DOORDownloader(
+    source="ecmwf-opendata",
+    product="ifs-control",
+    variables=("precipitation", "temperature_2m", "windspeed_10m"),
+    bounds=[8, 38.5, 10, 41.5],
+    resolution=0.1,
+    options={"max_lead_hours": 144},
+)
+issues = TimeRange(
+    dt.datetime(2026, 12, 17, 0),
+    dt.datetime(2026, 12, 17, 12),
+)
+
+with downloader.fetch(issues) as result:
+    for item in result:
+        use(item.payload, item.identity)
+```
+
+Pass `representation="dataset"` to the downloader or `fetch()` to receive one dataset
+per issue with the selected public variables as data-variable names. The default
+`separate` representation retains one array per issue and variable. Combined datasets
+are supported for direct fetching only, not d3tools persistence.
+
+The source downloads all requested variables for one issue together and then yields
+one loaded `xarray.DataArray` per issue and variable. Each array contains every
+three-hourly valid time beginning at lead 3. Runs issued at 00 and 12 UTC extend to the
+requested maximum of 144 hours; 06 and 18 UTC runs are capped at 90 hours. Arrays use
+`time`, `lat`, and `lon` dimensions, ascending coordinates, longitudes from -180 to
+180. Precipitation is decumulated to three-hour interval totals in millimetres;
+temperature is converted to degrees Celsius; and downward solar radiation is
+decumulated to an interval-mean flux in watts per square metre. Relative humidity
+is derived from 2 m temperature and dew point, while combined wind speed is
+derived from its U and V components. These transformations do not change the
+three-hour output cadence.
+
+When `variables` is omitted, the request selects every declared variable. Select
+variables explicitly when only a subset is needed.
+
+The Open Data client can remotely select GRIB messages by parameter and step but does
+not implement its `area` post-processing keyword. DOOR therefore downloads the selected
+global fields and crops them locally. Set `resolution` to `0.1` or `0.25`; omitting it
+retains the 0.25-degree default. The 0.1-degree files are substantially larger, though
+DOOR still requests only the selected surface parameters and forecast steps.
+
+Direct `fetch()` consumption is the supported ECMWF interface. Forecast persistence
+through `get_data()` and d3tools datasets is not supported or covered by this source's
+acceptance tests. The inherited convenience methods remain present, but an apparent
+successful write is not a persistence guarantee.
 
 ## Legacy compatibility
 
