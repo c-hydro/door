@@ -20,6 +20,7 @@ from door.core import (
     AbsenceReason,
     AssetNotPublished,
     CredentialMechanism,
+    DataRepresentation,
     DataSource,
     DataValidationError,
     DecodeError,
@@ -71,12 +72,8 @@ _VARIABLES = {
     "precipitation": _Variable(("tp",), ("tp",), "precipitation"),
     "temperature_2m": _Variable(("2t",), ("t2m",), "temperature"),
     "solar_radiation_downwards": _Variable(("ssrd",), ("ssrd",), "radiation"),
-    "relative_humidity_2m": _Variable(
-        ("2t", "2d"), ("t2m", "d2m"), "relative_humidity"
-    ),
-    "windspeed_10m": _Variable(
-        ("10u", "10v"), ("u10", "v10"), "wind_speed"
-    ),
+    "relative_humidity_2m": _Variable(("2t", "2d"), ("t2m", "d2m"), "relative_humidity"),
+    "windspeed_10m": _Variable(("10u", "10v"), ("u10", "v10"), "wind_speed"),
     "windspeed_10m_x": _Variable(("10u",), ("u10",)),
     "windspeed_10m_y": _Variable(("10v",), ("v10",)),
 }
@@ -85,8 +82,9 @@ _VARIABLES = {
 class ECMWFOpenDataSource(DataSource):
     """Retrieve deterministic IFS control runs from ECMWF Open Data.
 
-    The supported result contract is direct :meth:`fetch` consumption. Each item
-    contains one requested variable and all three-hourly valid times for one issue.
+    The supported result contract is direct :meth:`fetch` consumption. Separate
+    output contains one requested variable per item; dataset output groups selected
+    variables for an issue. Both contain all three-hourly valid times for the issue.
     Forecast persistence through :meth:`get_data` is not supported.
     """
 
@@ -108,6 +106,10 @@ class ECMWFOpenDataSource(DataSource):
                 name=_PRODUCT,
                 default=True,
                 variables=tuple(_VARIABLES),
+                representations=(
+                    DataRepresentation.SEPARATE,
+                    DataRepresentation.DATASET,
+                ),
                 temporal=TemporalCapabilities(frequencies=()),
                 spatial=SpatialCapabilities(
                     coverage=BoundingBox(-180, -90, 180, 90),
@@ -122,9 +124,7 @@ class ECMWFOpenDataSource(DataSource):
     def _resolve_request(self, request: DownloadRequest) -> DownloadRequest:
         """Validate ECMWF issue selection and forecast-horizon controls."""
         if request.time.start.tzinfo is not None or request.time.end.tzinfo is not None:
-            raise RequestValidationError(
-                "ECMWF issue times must be timezone-naive UTC datetimes"
-            )
+            raise RequestValidationError("ECMWF issue times must be timezone-naive UTC datetimes")
         max_lead_hours = request.options["max_lead_hours"]
         if (
             type(max_lead_hours) is not int
@@ -145,8 +145,8 @@ class ECMWFOpenDataSource(DataSource):
         self,
         request: DownloadRequest,
         context: DownloadContext,
-    ) -> Iterable[tuple[xr.DataArray, Mapping[str, Any]]]:
-        """Yield one normalized forecast-run array per issue and variable.
+    ) -> Iterable[tuple[xr.DataArray | xr.Dataset, Mapping[str, Any]]]:
+        """Yield separate arrays or one combined dataset per forecast issue.
 
         Args:
             request: Resolved IFS control request whose time selects issue cycles.
@@ -196,26 +196,44 @@ class ECMWFOpenDataSource(DataSource):
                         request.bounds,
                     )
                 provider_urls = _retrieval_urls(retrieval)
+                common_metadata = {
+                    "valid_time": TimeRange(
+                        issue_time + dt.timedelta(hours=steps[0]),
+                        issue_time + dt.timedelta(hours=steps[-1]),
+                    ),
+                    "issue_time": issue_time,
+                    "lead_time": dt.timedelta(hours=steps[0]),
+                    "ensemble": EnsembleIdentity(),
+                    "provider_model": _MODEL,
+                    "provider_stream": _STREAM,
+                    "provider_type": _FORECAST_TYPE,
+                    "provider_resolution": _PROVIDER_RESOLUTIONS[request.resolution],
+                    "provider_urls": provider_urls,
+                }
+                if request.representation is DataRepresentation.DATASET:
+                    provenance = {
+                        variable: {
+                            "provider_parameters": _VARIABLES[variable].parameters,
+                            "decoded_fields": _VARIABLES[variable].decoded_fields,
+                        }
+                        for variable in request.variables
+                    }
+                    yield (
+                        xr.Dataset({variable: arrays[variable] for variable in request.variables}),
+                        {
+                            **common_metadata,
+                            "variables": request.variables,
+                            "variable_provenance": provenance,
+                        },
+                    )
+                    continue
                 for variable in request.variables:
                     specification = _VARIABLES[variable]
                     metadata = {
+                        **common_metadata,
                         "variables": (variable,),
-                        "valid_time": TimeRange(
-                            issue_time + dt.timedelta(hours=steps[0]),
-                            issue_time + dt.timedelta(hours=steps[-1]),
-                        ),
-                        "issue_time": issue_time,
-                        "lead_time": dt.timedelta(hours=steps[0]),
-                        "ensemble": EnsembleIdentity(),
                         "provider_parameters": specification.parameters,
                         "decoded_fields": specification.decoded_fields,
-                        "provider_model": _MODEL,
-                        "provider_stream": _STREAM,
-                        "provider_type": _FORECAST_TYPE,
-                        "provider_resolution": _PROVIDER_RESOLUTIONS[
-                            request.resolution
-                        ],
-                        "provider_urls": provider_urls,
                     }
                     if len(specification.parameters) == 1:
                         metadata["provider_parameter"] = specification.parameters[0]
@@ -272,8 +290,7 @@ def _make_client():
         from ecmwf.opendata import Client
     except ModuleNotFoundError as error:
         raise ModuleNotFoundError(
-            "ECMWF Open Data support requires "
-            "'pip install cima-door[forecast-grib]'",
+            "ECMWF Open Data support requires 'pip install cima-door[forecast-grib]'",
             name=error.name,
         ) from error
 
@@ -315,11 +332,7 @@ def _issue_times(time_range: TimeRange) -> tuple[dt.datetime, ...]:
 
 def _cycle_max_lead_hours(issue_hour: int) -> int:
     """Return the supported initial horizon for one IFS issue hour."""
-    return (
-        _DEFAULT_MAX_LEAD_HOURS
-        if issue_hour in (0, 12)
-        else _SHORT_CYCLE_MAX_LEAD_HOURS
-    )
+    return _DEFAULT_MAX_LEAD_HOURS if issue_hour in (0, 12) else _SHORT_CYCLE_MAX_LEAD_HOURS
 
 
 def _lead_hours(issue_time: dt.datetime, requested_max: int) -> tuple[int, ...]:
@@ -351,9 +364,7 @@ def _provider_parameters(variables: Sequence[str]) -> tuple[str, ...]:
     """Return ordered provider dependencies without duplicates."""
     return tuple(
         dict.fromkeys(
-            parameter
-            for variable in variables
-            for parameter in _VARIABLES[variable].parameters
+            parameter for variable in variables for parameter in _VARIABLES[variable].parameters
         )
     )
 
@@ -396,22 +407,16 @@ def _normalize_run(
     bounds: BoundingBox,
 ) -> dict[str, xr.DataArray]:
     """Validate and detach every requested variable from a decoded run."""
-    expected_times = tuple(
-        issue_time + dt.timedelta(hours=step) for step in steps
-    )
+    expected_times = tuple(issue_time + dt.timedelta(hours=step) for step in steps)
     decoded_fields = tuple(
         dict.fromkeys(
-            field
-            for variable in variables
-            for field in _VARIABLES[variable].decoded_fields
+            field for variable in variables for field in _VARIABLES[variable].decoded_fields
         )
     )
     decoded = {}
     for field in decoded_fields:
         if field not in dataset:
-            raise DataValidationError(
-                f"ECMWF run is missing decoded field '{field}'"
-            )
+            raise DataValidationError(f"ECMWF run is missing decoded field '{field}'")
         decoded[field] = _normalize_array(
             dataset[field],
             field,
@@ -485,9 +490,7 @@ def _require_units(
     """Reject units that do not match a variable transformation."""
     units = array.attrs.get("units")
     if units not in expected:
-        raise DataValidationError(
-            f"ECMWF field for '{variable}' has unsupported units {units!r}"
-        )
+        raise DataValidationError(f"ECMWF field for '{variable}' has unsupported units {units!r}")
 
 
 def _validate_increments(array: xr.DataArray, variable: str) -> xr.DataArray:
@@ -534,8 +537,7 @@ def _normalize_array(
     decoded_times = array.coords.get("valid_time")
     if decoded_times is not None:
         actual = tuple(
-            value.astype("datetime64[us]").astype(dt.datetime)
-            for value in decoded_times.values
+            value.astype("datetime64[us]").astype(dt.datetime) for value in decoded_times.values
         )
         if actual != tuple(expected_times):
             raise DataValidationError("ECMWF valid times do not match requested leads")
@@ -549,10 +551,7 @@ def _normalize_array(
     array = array.assign_coords(lon=longitude).sortby("lon").sortby("lat")
     left, bottom, right, top = bounds.bbox
     array = array.where(
-        (array.lon >= left)
-        & (array.lon <= right)
-        & (array.lat >= bottom)
-        & (array.lat <= top),
+        (array.lon >= left) & (array.lon <= right) & (array.lat >= bottom) & (array.lat <= top),
         drop=True,
     )
     if array.sizes["lat"] == 0 or array.sizes["lon"] == 0:

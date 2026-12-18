@@ -14,6 +14,7 @@ from door.core import (
     AbsenceReason,
     AssetNotPublished,
     CredentialMechanism,
+    DataRepresentation,
     DataValidationError,
     DownloadRequest,
     ForecastDataItem,
@@ -143,6 +144,10 @@ def test_capabilities_describe_fixed_experimental_ifs_control_product():
     assert capabilities.options[0].default == 144
     assert product.name == "ifs-control"
     assert product.default
+    assert product.representations == (
+        DataRepresentation.SEPARATE,
+        DataRepresentation.DATASET,
+    )
     assert product.variables == (
         "precipitation",
         "temperature_2m",
@@ -179,9 +184,7 @@ def test_resolve_request_materializes_default_and_selects_inclusive_issues():
 @pytest.mark.parametrize("value", [True, 0, -3, 4, 147])
 def test_resolve_request_rejects_invalid_max_lead_hours(value):
     with pytest.raises(RequestValidationError, match="positive multiple of 3"):
-        ECMWFOpenDataSource().resolve_request(
-            _request(options={"max_lead_hours": value})
-        )
+        ECMWFOpenDataSource().resolve_request(_request(options={"max_lead_hours": value}))
 
 
 def test_resolve_request_rejects_range_without_issue():
@@ -322,6 +325,43 @@ def test_fetch_is_lazy_groups_each_issue_and_yields_per_variable(monkeypatch):
         assert item.metadata["provider_resolution"] == "0p25"
 
 
+def test_dataset_representation_yields_one_ordered_dataset_per_issue(monkeypatch):
+    class Client:
+        session = SimpleNamespace(close=lambda: None)
+
+    monkeypatch.setattr(ecmwf_opendata, "_make_client", Client)
+    monkeypatch.setattr(
+        ecmwf_opendata,
+        "_retrieve_issue",
+        lambda client, request, target: SimpleNamespace(urls=()),
+    )
+    monkeypatch.setattr(
+        ecmwf_opendata,
+        "_open_grib",
+        lambda path: _decoded_dataset(
+            dt.datetime.strptime(path.stem.removeprefix("ifs-control-"), "%Y%m%d%H"),
+            (3, 6),
+        ),
+    )
+    result = ECMWFOpenDataSource().fetch(
+        _request(
+            representation="dataset",
+            options={"max_lead_hours": 6},
+        )
+    )
+
+    with result:
+        items = list(result)
+        field_names = [list(item.payload.data_vars) for item in items]
+
+    assert len(items) == 2
+    assert field_names == [
+        ["windspeed_10m_x", "windspeed_10m_y"],
+        ["windspeed_10m_x", "windspeed_10m_y"],
+    ]
+    assert all(item.identity.variables == ("windspeed_10m_x", "windspeed_10m_y") for item in items)
+
+
 def test_fetch_translates_point_one_degree_resolution(monkeypatch):
     requests = []
 
@@ -378,9 +418,7 @@ def test_fetch_plans_derived_dependencies_and_records_provenance(monkeypatch):
     monkeypatch.setattr(
         ecmwf_opendata,
         "_open_grib",
-        lambda _path: _decoded_dataset(
-            dt.datetime(2026, 12, 17), (3, 6), include_derived=True
-        ),
+        lambda _path: _decoded_dataset(dt.datetime(2026, 12, 17), (3, 6), include_derived=True),
     )
     variables = (
         "relative_humidity_2m",
@@ -460,9 +498,7 @@ def test_early_result_close_releases_client(monkeypatch):
         "_open_grib",
         lambda _path: _decoded_dataset(dt.datetime(2026, 12, 17), (3,)),
     )
-    result = ECMWFOpenDataSource().fetch(
-        _request(options={"max_lead_hours": 3})
-    )
+    result = ECMWFOpenDataSource().fetch(_request(options={"max_lead_hours": 3}))
 
     with result:
         next(iter(result))
@@ -500,14 +536,10 @@ def test_normalization_transforms_all_new_variables():
     assert arrays["temperature_2m"].attrs["units"] == "C"
     assert arrays["temperature_2m"][:, 0, 0].values.tolist() == pytest.approx([20, 20])
     assert arrays["solar_radiation_downwards"].attrs["units"] == "W m-2"
-    assert arrays["solar_radiation_downwards"][:, 0, 0].values.tolist() == pytest.approx(
-        [1, 1]
-    )
+    assert arrays["solar_radiation_downwards"][:, 0, 0].values.tolist() == pytest.approx([1, 1])
     assert arrays["relative_humidity_2m"].attrs["units"] == "%"
     assert arrays["relative_humidity_2m"][0, 0, 0].item() == pytest.approx(52.5116545)
-    expected_speed = np.hypot(
-        arrays["windspeed_10m_x"], arrays["windspeed_10m_y"]
-    )
+    expected_speed = np.hypot(arrays["windspeed_10m_x"], arrays["windspeed_10m_y"])
     xr.testing.assert_allclose(arrays["windspeed_10m"], expected_speed)
     assert arrays["windspeed_10m"].attrs["units"] == "m s-1"
 
@@ -553,9 +585,7 @@ def test_precipitation_rejects_negative_increment_below_tolerance():
     ("cumulative_joules", "raises"),
     [([-108.0, 10692.0], False), ([-108.0001, 10691.9999], True)],
 )
-def test_solar_radiation_applies_negative_flux_tolerance(
-    cumulative_joules, raises
-):
+def test_solar_radiation_applies_negative_flux_tolerance(cumulative_joules, raises):
     issue = dt.datetime(2026, 12, 17)
     dataset = _decoded_dataset(issue, (3, 6), include_derived=True)
     dataset["ssrd"][:] = np.asarray(cumulative_joules).reshape(2, 1, 1)
@@ -640,9 +670,7 @@ def test_latest_discovery_checks_each_cycle_with_effective_horizon(
 
     monkeypatch.setattr(ecmwf_opendata, "_make_client", Client)
 
-    latest = ECMWFOpenDataSource().get_last_published_ts(
-        _request(resolution=resolution)
-    )
+    latest = ECMWFOpenDataSource().get_last_published_ts(_request(resolution=resolution))
 
     assert isinstance(latest, Hour)
     assert latest.start == dt.datetime(2026, 12, 17, 18)

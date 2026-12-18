@@ -24,19 +24,19 @@ request = {
     "bounds": [8.0, 38.5, 10.0, 41.5],
     "options": {"max_lead_hours": 12},
     "resolution": 0.1,
+    "representation": "dataset"
 }
 
 output_dir = Path(__file__).parent.parent / "output" / "ecmwf-opendata"
 output_dir.mkdir(parents=True, exist_ok=True)
 
 downloader = DOORDownloader.from_options(request)
-result = downloader.fetch(TimeRange(issue_time, issue_time))
+result = downloader.fetch(TimeRange("2026-12-17", "2026-12-17"))
 
 with result:
     for item in result:
-        variable = item.identity.variables[0]
         output_file = output_dir / (
-            f"ifs-control_{item.identity.issue_time:%Y%m%d%H}_{variable}.nc"
+            f"ifs-control_{item.identity.issue_time:%Y%m%d%H}.nc"
         )
         item.payload.to_netcdf(output_file)
         print(f"Saved {output_file}")

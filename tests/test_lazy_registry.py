@@ -96,6 +96,7 @@ def test_package_exports_are_explicit_and_keep_downloader_alias():
     assert door.Downloader is door.DOORDownloader
     assert door.__all__ == [
         "DOORDownloader",
+        "DataRepresentation",
         "Downloader",
         "LegacyDownloader",
         "available_sources",

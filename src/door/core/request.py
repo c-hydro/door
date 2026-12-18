@@ -9,6 +9,7 @@ from d3tools.timestepping import TimeRange, TimeStep, find_unit_of_time
 
 from ._values import freeze_mapping, normalize_names
 from .errors import RequestValidationError
+from .representation import DataRepresentation
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +32,8 @@ class DownloadRequest:
             aggregation methods. A source may reuse one provider retrieval to produce
             every selected method. Sources with fixed temporal semantics need not
             expose a choice.
+        representation: Whether concrete outputs are yielded separately or grouped
+            into one dataset for each logical timestep or issue.
         qualifiers: Source-specific identity dimensions such as processing version or
             daily disaggregation input.
         options: Operational controls that do not form output identity.
@@ -50,6 +53,7 @@ class DownloadRequest:
     product: str | None = None
     temporal_frequency: str | None = None
     aggregations: Mapping[str, str | Sequence[str]] = field(default_factory=dict)
+    representation: DataRepresentation | str = DataRepresentation.SEPARATE
     qualifiers: Mapping[str, Any] = field(default_factory=dict)
     options: Mapping[str, Any] = field(default_factory=dict)
 
@@ -80,6 +84,13 @@ class DownloadRequest:
             BoundingBox(*self.bounds.bbox, datum=self.bounds.crs),
         )
         object.__setattr__(self, "resolution", _optional_resolution(self.resolution))
+        try:
+            representation = DataRepresentation(self.representation)
+        except (TypeError, ValueError) as error:
+            raise RequestValidationError(
+                f"unsupported data representation: {self.representation!r}"
+            ) from error
+        object.__setattr__(self, "representation", representation)
 
         object.__setattr__(
             self,
@@ -136,9 +147,7 @@ def _optional_name(
         return None
     if not isinstance(value, str) or not value.strip():
         suffix = " or None" if allow_none else ""
-        raise RequestValidationError(
-            f"'{name}' must be a non-empty string{suffix}"
-        )
+        raise RequestValidationError(f"'{name}' must be a non-empty string{suffix}")
     return value.strip()
 
 
@@ -147,15 +156,11 @@ def _optional_time_unit(value: object) -> str | None:
     if value is None:
         return None
     if not isinstance(value, str) or not value.strip():
-        raise RequestValidationError(
-            "'temporal_frequency' must be a non-empty string or None"
-        )
+        raise RequestValidationError("'temporal_frequency' must be a non-empty string or None")
     try:
         unit = find_unit_of_time(value)
     except (KeyError, TypeError, ValueError) as error:
-        raise RequestValidationError(
-            f"unsupported temporal frequency: {value!r}"
-        ) from error
+        raise RequestValidationError(f"unsupported temporal frequency: {value!r}") from error
     if unit == "w":
         raise RequestValidationError(
             "weekly temporal frequency is not supported by d3tools timestep generation"
@@ -168,9 +173,7 @@ def _optional_resolution(value: object) -> str | int | float | None:
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, (str, int, float)):
-        raise RequestValidationError(
-            "'resolution' must be a non-empty string, a number, or None"
-        )
+        raise RequestValidationError("'resolution' must be a non-empty string, a number, or None")
     if isinstance(value, str):
         value = value.strip()
         if not value:
@@ -191,15 +194,9 @@ def _aggregation_methods(value: object, variable: str) -> tuple[str, ...]:
         raise RequestValidationError(
             f"'aggregations.{variable}' must be a string or sequence of strings"
         ) from error
-    if not methods or any(
-        not isinstance(method, str) or not method.strip() for method in methods
-    ):
-        raise RequestValidationError(
-            f"'aggregations.{variable}' must contain non-empty strings"
-        )
+    if not methods or any(not isinstance(method, str) or not method.strip() for method in methods):
+        raise RequestValidationError(f"'aggregations.{variable}' must contain non-empty strings")
     normalized = tuple(method.strip() for method in methods)
     if len(set(normalized)) != len(normalized):
-        raise RequestValidationError(
-            f"'aggregations.{variable}' cannot contain duplicates"
-        )
+        raise RequestValidationError(f"'aggregations.{variable}' cannot contain duplicates")
     return normalized

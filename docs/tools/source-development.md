@@ -96,9 +96,17 @@ the source.
 
 When `variables` is omitted from `DOORDownloader`, the facade selects every variable
 declared by the chosen product. A source must still declare its variable catalogue
-accurately. Multi-variable providers may yield one variable at a time by overriding
-`variables` in the item attributes, or yield a combined payload when that is the
-declared representation.
+accurately. The default `separate` representation yields one item per concrete
+variable and aggregation output. Products that explicitly advertise the `dataset`
+representation may instead group every concrete output for one logical timestep or
+forecast issue in one `xarray.Dataset`. Dataset output is a direct-`fetch()` contract;
+the d3tools persistence path rejects it before provider I/O.
+
+A combined item is atomic: its identity names every requested source variable, and a
+source must not yield it when any selected component is absent. Variables with several
+aggregation methods need stable, unambiguous dataset field names. JRA uses
+`<variable>_<aggregation>` whenever the variable's capabilities expose multiple
+methods, even if a particular request selects only one.
 
 ## Retrieval, resources, and absence
 

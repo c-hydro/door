@@ -137,6 +137,14 @@ that file once, crops and loads the requested region, and derives every requeste
 timestep and aggregation before closing it. An output is absent when its complete set
 of hourly samples is unavailable. Published assets are treated as final.
 
+Direct callers may select `representation="dataset"` to receive one `xarray.Dataset`
+per output timestep instead of separate arrays. Precipitation uses the field name
+`precipitation`. Because temperature supports several available aggregations, its
+fields are always named `temperature_min`, `temperature_max`, or `temperature_mean`,
+including when only one method is selected. A combined timestep is yielded only when
+all selected components are available. This representation is not supported by
+d3tools persistence.
+
 The legacy `options` form can be converted explicitly with
 `translate_legacy_configuration()`. Registry routing does not apply this translation
 automatically, so applications can inspect and persist the migrated configuration
@@ -210,6 +218,11 @@ with downloader.fetch(issues) as result:
     for item in result:
         use(item.payload, item.identity)
 ```
+
+Pass `representation="dataset"` to the downloader or `fetch()` to receive one dataset
+per issue with the selected public variables as data-variable names. The default
+`separate` representation retains one array per issue and variable. Combined datasets
+are supported for direct fetching only, not d3tools persistence.
 
 The source downloads all requested variables for one issue together and then yields
 one loaded `xarray.DataArray` per issue and variable. Each array contains every

@@ -8,6 +8,7 @@ from d3tools.timestepping import TimeRange
 
 from door.core import (
     ConfigurationError,
+    DataRepresentation,
     DownloadRequest,
     OptionCapability,
     ProductCapabilities,
@@ -49,9 +50,7 @@ def _product(**overrides):
             coordinate_reference_systems=("EPSG:4326",),
             resolutions=(0.25, "native"),
         ),
-        "qualifiers": (
-            QualifierCapability(name="version", values=("v1", "v2"), required=True),
-        ),
+        "qualifiers": (QualifierCapability(name="version", values=("v1", "v2"), required=True),),
         "publication_states": (
             PublicationState.FINAL,
             PublicationState.PRELIMINARY,
@@ -179,13 +178,9 @@ class TestProductCapabilities:
     def test_validates_spatial_resolution_selection(self):
         product = _product()
 
-        product.validate_request(
-            _request(resolution=0.25, qualifiers={"version": "v1"})
-        )
+        product.validate_request(_request(resolution=0.25, qualifiers={"version": "v1"}))
         with pytest.raises(UnsupportedSelectionError, match="spatial resolution"):
-            product.validate_request(
-                _request(resolution=0.1, qualifiers={"version": "v1"})
-            )
+            product.validate_request(_request(resolution=0.1, qualifiers={"version": "v1"}))
         with pytest.raises(UnsupportedSelectionError, match="not selectable"):
             _product(spatial=SpatialCapabilities()).validate_request(
                 _request(resolution=0.25, qualifiers={"version": "v1"})
@@ -193,14 +188,10 @@ class TestProductCapabilities:
 
     def test_default_frequency_allows_omission(self):
         product = _product()
-        product.validate_request(
-            _request(temporal_frequency=None, qualifiers={"version": "v1"})
-        )
+        product.validate_request(_request(temporal_frequency=None, qualifiers={"version": "v1"}))
 
     def test_multiple_frequencies_without_default_require_selection(self):
-        product = _product(
-            temporal=TemporalCapabilities(frequencies=("hourly", "daily"))
-        )
+        product = _product(temporal=TemporalCapabilities(frequencies=("hourly", "daily")))
 
         with pytest.raises(RequestValidationError, match="frequency must be selected"):
             product.validate_request(
@@ -254,9 +245,7 @@ class TestSourceCapabilities:
             products=(_product(),),
         )
 
-        selected = capabilities.validate_request(
-            _request(qualifiers={"version": "v1"})
-        )
+        selected = capabilities.validate_request(_request(qualifiers={"version": "v1"}))
 
         assert selected.name == "analysis"
 
@@ -289,9 +278,7 @@ class TestSourceCapabilities:
             ),
         )
 
-        resolved = capabilities.resolve_request(
-            _request(qualifiers={"version": "v1"})
-        )
+        resolved = capabilities.resolve_request(_request(qualifiers={"version": "v1"}))
 
         assert resolved.resolution == 0.25
 
@@ -310,9 +297,7 @@ class TestSourceCapabilities:
             products=(product,),
         )
 
-        defaulted = capabilities.resolve_request(
-            _request(qualifiers={"version": "v1"})
-        )
+        defaulted = capabilities.resolve_request(_request(qualifiers={"version": "v1"}))
         overridden = capabilities.resolve_request(
             _request(
                 aggregations={"rain": "mean"},
@@ -355,9 +340,7 @@ class TestSourceCapabilities:
         )
 
         with pytest.raises(RequestValidationError, match="unsupported product"):
-            capabilities.validate_request(
-                _request(product="unknown", qualifiers={"version": "v1"})
-            )
+            capabilities.validate_request(_request(product="unknown", qualifiers={"version": "v1"}))
 
     def test_validates_operational_options(self):
         capabilities = SourceCapabilities(
@@ -365,9 +348,7 @@ class TestSourceCapabilities:
             status=SupportStatus.EXPERIMENTAL,
             time_model=TimeModel.MONITORING,
             products=(_product(),),
-            options=(
-                OptionCapability(name="enabled", value_type=bool, default=True),
-            ),
+            options=(OptionCapability(name="enabled", value_type=bool, default=True),),
         )
 
         capabilities.validate_request(
@@ -391,14 +372,10 @@ class TestSourceCapabilities:
             status=SupportStatus.EXPERIMENTAL,
             time_model=TimeModel.MONITORING,
             products=(_product(),),
-            options=(
-                OptionCapability(name="enabled", value_type=bool, default=True),
-            ),
+            options=(OptionCapability(name="enabled", value_type=bool, default=True),),
         )
 
-        defaulted = capabilities.resolve_request(
-            _request(qualifiers={"version": "v1"})
-        )
+        defaulted = capabilities.resolve_request(_request(qualifiers={"version": "v1"}))
         overridden = capabilities.resolve_request(
             _request(
                 qualifiers={"version": "v1"},
@@ -408,3 +385,24 @@ class TestSourceCapabilities:
 
         assert defaulted.options == {"enabled": True}
         assert overridden.options == {"enabled": False}
+
+    def test_representation_defaults_to_separate_and_validates_selection(self):
+        product = _product()
+        assert product.representations == (DataRepresentation.SEPARATE,)
+
+        with pytest.raises(UnsupportedSelectionError, match="representation"):
+            product.validate_request(
+                _request(
+                    representation="dataset",
+                    qualifiers={"version": "v1"},
+                )
+            )
+
+    def test_accepts_declared_dataset_representation(self):
+        product = _product(
+            representations=(
+                DataRepresentation.SEPARATE,
+                DataRepresentation.DATASET,
+            )
+        )
+        product.validate_request(_request(representation="dataset", qualifiers={"version": "v1"}))

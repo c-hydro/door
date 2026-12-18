@@ -11,6 +11,7 @@ from door.core import (
     ConfigurationError,
     DataIdentity,
     DataItem,
+    DataRepresentation,
     DownloadResult,
     EnsembleIdentity,
     ForecastDataItem,
@@ -314,3 +315,17 @@ class TestSaveToD3Dataset:
     ):
         with pytest.raises(error, match=message):
             save_to_d3dataset(result, destination, map_item)
+
+    def test_dataset_representation_is_rejected_before_iteration(self):
+        started = []
+        result = DownloadResult(lambda context: started.append(True) or ())
+        result._resolved_request = type(
+            "ResolvedRequest",
+            (),
+            {"representation": DataRepresentation.DATASET},
+        )()
+
+        with pytest.raises(ConfigurationError, match="not supported"):
+            save_to_d3dataset(result, _Dataset())
+
+        assert started == []

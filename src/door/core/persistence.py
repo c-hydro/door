@@ -10,6 +10,7 @@ from d3tools.timestepping import TimeStep
 
 from .errors import ConfigurationError, PersistenceError
 from .items import DataItem, ForecastIdentity, MonitoringIdentity
+from .representation import DataRepresentation
 from .result import DownloadResult
 
 
@@ -60,7 +61,8 @@ def save_to_d3dataset(
 
     Raises:
         TypeError: If `result` is not a `DownloadResult`.
-        ConfigurationError: If destination or mapping configuration is invalid.
+        ConfigurationError: If destination or mapping configuration is invalid, or
+            the result uses the direct-fetch-only dataset representation.
         PersistenceError: If mapping, writing, or payload closure fails. The error's
             `report` contains progress through the failed item.
         ProviderError: Any provider failure encountered while advancing the result.
@@ -68,10 +70,17 @@ def save_to_d3dataset(
     """
     if not isinstance(result, DownloadResult):
         raise TypeError("'result' must be a DownloadResult")
-    if not callable(getattr(destination, "write_data", None)):
+    resolved_request = getattr(result, "_resolved_request", None)
+    if (
+        resolved_request is not None
+        and resolved_request.representation is DataRepresentation.DATASET
+    ):
         raise ConfigurationError(
-            "'destination' must be a d3tools Dataset exposing write_data()"
+            "dataset representation is available through fetch() but is not "
+            "supported by d3tools persistence"
         )
+    if not callable(getattr(destination, "write_data", None)):
+        raise ConfigurationError("'destination' must be a d3tools Dataset exposing write_data()")
     if map_item is not None and not callable(map_item):
         raise ConfigurationError("'map_item' must be callable or None")
     mapper = map_item or default_dataset_mapping
@@ -87,9 +96,7 @@ def save_to_d3dataset(
                     raise TypeError("item mapping must return a mapping")
                 write_options = dict(write_options)
                 if "data" in write_options:
-                    raise ConfigurationError(
-                        "item mapping cannot replace the data payload"
-                    )
+                    raise ConfigurationError("item mapping cannot replace the data payload")
                 write_options.setdefault("metadata", dict(item.metadata))
                 destination.write_data(item.payload, **write_options)
                 written += 1
@@ -97,9 +104,7 @@ def save_to_d3dataset(
                 close_error = _close_item(item)
                 report = _persistence_report(result, attempted, written)
                 if close_error is not None:
-                    error.add_note(
-                        f"additional item cleanup failure: {close_error!r}"
-                    )
+                    error.add_note(f"additional item cleanup failure: {close_error!r}")
                 raise PersistenceError(
                     "could not persist data item",
                     report=report,
@@ -165,9 +170,7 @@ def default_dataset_mapping(item: DataItem[Any]) -> Mapping[str, Any]:
     elif isinstance(identity.valid_time, TimeStep):
         options["time"] = identity.valid_time
     else:
-        raise ConfigurationError(
-            "generic range identity requires a custom dataset mapping"
-        )
+        raise ConfigurationError("generic range identity requires a custom dataset mapping")
 
     return MappingProxyType(options)
 

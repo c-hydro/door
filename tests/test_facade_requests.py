@@ -8,6 +8,7 @@ from d3tools.spatial import BoundingBox
 from d3tools.timestepping import TimeRange
 
 from door.core import (
+    DataRepresentation,
     DataSource,
     DataSourceRegistry,
     ProductCapabilities,
@@ -78,6 +79,13 @@ def test_defaults_build_a_fresh_immutable_request(facade):
     assert first.temporal_frequency == "h"
     assert first.qualifiers == {"version": "v1"}
     assert first.options == {"retry": 2, "headers": {"accept": "netcdf"}}
+    assert first.representation is DataRepresentation.SEPARATE
+
+
+def test_representation_default_can_be_overridden_per_call(facade):
+    request = facade.build_request(_time_range(), representation="dataset")
+
+    assert request.representation is DataRepresentation.DATASET
 
 
 def test_call_overrides_replace_scalars_and_merge_mappings(facade):
@@ -125,18 +133,16 @@ def test_caller_mappings_and_retained_defaults_are_isolated(facade):
     qualifiers = {"level": ["surface"]}
     options = {"headers": {"accept": ["json"]}}
 
-    request = facade.build_request(
-        _time_range(), qualifiers=qualifiers, options=options
-    )
+    request = facade.build_request(_time_range(), qualifiers=qualifiers, options=options)
     qualifiers["level"].append("height")
     options["headers"]["accept"].append("xml")
 
     assert request.qualifiers["level"] == ("surface",)
     assert request.options["headers"]["accept"] == ("json",)
     assert facade._request_defaults["bounds"].bbox == original_defaults["bounds"].bbox
-    assert {
-        key: value for key, value in facade._request_defaults.items() if key != "bounds"
-    } == {key: value for key, value in original_defaults.items() if key != "bounds"}
+    assert {key: value for key, value in facade._request_defaults.items() if key != "bounds"} == {
+        key: value for key, value in original_defaults.items() if key != "bounds"
+    }
 
 
 def test_failed_validation_does_not_change_later_requests(facade):
