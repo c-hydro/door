@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import requests
 import xarray as xr
 from d3tools.spatial import BoundingBox
@@ -35,6 +36,11 @@ from door.core import (
     TimeModel,
     TransportError,
 )
+from door.utils.forecast import (
+    decumulate,
+    lead_interval_hours,
+    relative_humidity_from_dewpoint,
+)
 
 _PRODUCT = "ifs-control"
 _MODEL = "ifs"
@@ -49,19 +55,30 @@ _SHORT_CYCLE_MAX_LEAD_HOURS = 90
 _CLIENT_MAXIMUM_RETRIES = 3
 _CLIENT_RETRY_AFTER_SECONDS = 5
 _HTTP_TIMEOUT_SECONDS = 60
+_NEGATIVE_INCREMENT_TOLERANCE = 0.01
 
 
 @dataclass(frozen=True, slots=True)
 class _Variable:
-    """Map one public variable to ECMWF and cfgrib names."""
+    """Describe one public variable and its decoded dependencies."""
 
-    parameter: str
-    decoded_name: str
+    parameters: tuple[str, ...]
+    decoded_fields: tuple[str, ...]
+    transformation: str = "direct"
 
 
 _VARIABLES = {
-    "windspeed_10m_x": _Variable(parameter="10u", decoded_name="u10"),
-    "windspeed_10m_y": _Variable(parameter="10v", decoded_name="v10"),
+    "precipitation": _Variable(("tp",), ("tp",), "precipitation"),
+    "temperature_2m": _Variable(("2t",), ("t2m",), "temperature"),
+    "solar_radiation_downwards": _Variable(("ssrd",), ("ssrd",), "radiation"),
+    "relative_humidity_2m": _Variable(
+        ("2t", "2d"), ("t2m", "d2m"), "relative_humidity"
+    ),
+    "windspeed_10m": _Variable(
+        ("10u", "10v"), ("u10", "v10"), "wind_speed"
+    ),
+    "windspeed_10m_x": _Variable(("10u",), ("u10",)),
+    "windspeed_10m_y": _Variable(("10v",), ("v10",)),
 }
 
 
@@ -181,7 +198,7 @@ class ECMWFOpenDataSource(DataSource):
                 provider_urls = _retrieval_urls(retrieval)
                 for variable in request.variables:
                     specification = _VARIABLES[variable]
-                    yield arrays[variable], {
+                    metadata = {
                         "variables": (variable,),
                         "valid_time": TimeRange(
                             issue_time + dt.timedelta(hours=steps[0]),
@@ -190,8 +207,8 @@ class ECMWFOpenDataSource(DataSource):
                         "issue_time": issue_time,
                         "lead_time": dt.timedelta(hours=steps[0]),
                         "ensemble": EnsembleIdentity(),
-                        "provider_parameter": specification.parameter,
-                        "decoded_field": specification.decoded_name,
+                        "provider_parameters": specification.parameters,
+                        "decoded_fields": specification.decoded_fields,
                         "provider_model": _MODEL,
                         "provider_stream": _STREAM,
                         "provider_type": _FORECAST_TYPE,
@@ -200,6 +217,10 @@ class ECMWFOpenDataSource(DataSource):
                         ],
                         "provider_urls": provider_urls,
                     }
+                    if len(specification.parameters) == 1:
+                        metadata["provider_parameter"] = specification.parameters[0]
+                        metadata["decoded_field"] = specification.decoded_fields[0]
+                    yield arrays[variable], metadata
         finally:
             _close_client(client)
 
@@ -322,8 +343,19 @@ def _provider_request(
         "resol": _PROVIDER_RESOLUTIONS[resolution],
         "levtype": "sfc",
         "step": list(steps),
-        "param": [_VARIABLES[variable].parameter for variable in variables],
+        "param": list(_provider_parameters(variables)),
     }
+
+
+def _provider_parameters(variables: Sequence[str]) -> tuple[str, ...]:
+    """Return ordered provider dependencies without duplicates."""
+    return tuple(
+        dict.fromkeys(
+            parameter
+            for variable in variables
+            for parameter in _VARIABLES[variable].parameters
+        )
+    )
 
 
 def _retrieve_issue(client, request: Mapping[str, Any], target: Path):
@@ -367,20 +399,110 @@ def _normalize_run(
     expected_times = tuple(
         issue_time + dt.timedelta(hours=step) for step in steps
     )
-    normalized = {}
-    for variable in variables:
-        specification = _VARIABLES[variable]
-        if specification.decoded_name not in dataset:
+    decoded_fields = tuple(
+        dict.fromkeys(
+            field
+            for variable in variables
+            for field in _VARIABLES[variable].decoded_fields
+        )
+    )
+    decoded = {}
+    for field in decoded_fields:
+        if field not in dataset:
             raise DataValidationError(
-                f"ECMWF run is missing decoded field '{specification.decoded_name}'"
+                f"ECMWF run is missing decoded field '{field}'"
             )
-        normalized[variable] = _normalize_array(
-            dataset[specification.decoded_name],
-            variable,
+        decoded[field] = _normalize_array(
+            dataset[field],
+            field,
             expected_times,
             bounds,
         )
-    return normalized
+    return {
+        variable: _transform_variable(
+            variable,
+            _VARIABLES[variable],
+            decoded,
+            issue_time,
+        )
+        for variable in variables
+    }
+
+
+def _transform_variable(
+    variable: str,
+    specification: _Variable,
+    decoded: Mapping[str, xr.DataArray],
+    issue_time: dt.datetime,
+) -> xr.DataArray:
+    """Build one public output from normalized decoded fields."""
+    fields = [decoded[name] for name in specification.decoded_fields]
+    transformation = specification.transformation
+    if transformation == "direct":
+        output = fields[0].copy(deep=False)
+    elif transformation == "temperature":
+        _require_units(fields[0], {"K"}, variable)
+        output = fields[0] - 273.15
+        output.attrs["units"] = "C"
+    elif transformation == "relative_humidity":
+        _require_units(fields[0], {"K"}, variable)
+        _require_units(fields[1], {"K"}, variable)
+        output = relative_humidity_from_dewpoint(
+            fields[0] - 273.15,
+            fields[1] - 273.15,
+        )
+        output.attrs["units"] = "%"
+    elif transformation == "wind_speed":
+        _require_units(fields[0], {"m s**-1", "m s-1"}, variable)
+        _require_units(fields[1], {"m s**-1", "m s-1"}, variable)
+        output = np.hypot(fields[0], fields[1])
+        output.attrs["units"] = "m s-1"
+    elif transformation == "precipitation":
+        _require_units(fields[0], {"m"}, variable)
+        output = _validate_increments(decumulate(fields[0]) * 1000.0, variable)
+        output.attrs["units"] = "mm"
+    elif transformation == "radiation":
+        _require_units(fields[0], {"J m**-2", "J m-2"}, variable)
+        intervals = xr.DataArray(
+            lead_interval_hours(fields[0].time.values, issue_time) * 3600.0,
+            coords={"time": fields[0].time},
+            dims=("time",),
+        )
+        output = _validate_increments(decumulate(fields[0]) / intervals, variable)
+        output.attrs["units"] = "W m-2"
+    else:  # pragma: no cover - specifications are module-owned constants
+        raise RuntimeError(f"unknown ECMWF transformation: {transformation}")
+    output = output.rename(variable)
+    output.attrs["crs"] = "EPSG:4326"
+    return output.load()
+
+
+def _require_units(
+    array: xr.DataArray,
+    expected: set[str],
+    variable: str,
+) -> None:
+    """Reject units that do not match a variable transformation."""
+    units = array.attrs.get("units")
+    if units not in expected:
+        raise DataValidationError(
+            f"ECMWF field for '{variable}' has unsupported units {units!r}"
+        )
+
+
+def _validate_increments(array: xr.DataArray, variable: str) -> xr.DataArray:
+    """Normalize rounding noise and reject material negative increments."""
+    at_boundary = np.isclose(
+        array,
+        -_NEGATIVE_INCREMENT_TOLERANCE,
+        rtol=0,
+        atol=1e-12,
+    )
+    if bool(((array < -_NEGATIVE_INCREMENT_TOLERANCE) & ~at_boundary).any()):
+        raise DataValidationError(
+            f"ECMWF cumulative field for '{variable}' has a negative increment"
+        )
+    return array.where(array >= 0, 0)
 
 
 def _normalize_array(
@@ -462,7 +584,7 @@ def _latest_issue(
         "resol": _PROVIDER_RESOLUTIONS[resolution],
         "levtype": "sfc",
         "step": maximum_lead,
-        "param": [_VARIABLES[variable].parameter for variable in variables],
+        "param": list(_provider_parameters(variables)),
     }
     try:
         latest = client.latest(request=request)

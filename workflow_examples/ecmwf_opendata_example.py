@@ -7,7 +7,6 @@ from d3tools.timestepping import TimeRange
 
 from door import DOORDownloader
 
-
 # Pick a single conservative issue time from the rolling ECMWF archive. Replace this
 # with an explicit 00/06/12/18 UTC datetime when testing a particular run.
 candidate = dt.datetime.now(dt.UTC).replace(tzinfo=None) - dt.timedelta(hours=10)
@@ -21,10 +20,10 @@ issue_time = candidate.replace(
 request = {
     "source": "ecmwf-opendata",
     "product": "ifs-control",
-    "variables": ["windspeed_10m_x", "windspeed_10m_y"],
+    "variables": ["precipitation", "temperature_2m", "windspeed_10m"],
     "bounds": [8.0, 38.5, 10.0, 41.5],
     "options": {"max_lead_hours": 12},
-    "resolution": 0.1
+    "resolution": 0.1,
 }
 
 output_dir = Path(__file__).parent.parent / "output" / "ecmwf-opendata"

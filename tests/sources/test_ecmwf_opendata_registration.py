@@ -22,7 +22,7 @@ def test_ecmwf_is_registered_only_in_the_new_contract_registry():
     )
 
 
-def test_facade_defaults_both_variables_without_constructing_legacy_downloader():
+def test_facade_defaults_all_variables_without_constructing_legacy_downloader():
     downloader = DOORDownloader.from_options(
         {
             "source": "ecmwf-opendata",
@@ -35,7 +35,15 @@ def test_facade_defaults_both_variables_without_constructing_legacy_downloader()
     )
 
     assert type(downloader) is DOORDownloader
-    assert request.variables == ("windspeed_10m_x", "windspeed_10m_y")
+    assert request.variables == (
+        "precipitation",
+        "temperature_2m",
+        "solar_radiation_downwards",
+        "relative_humidity_2m",
+        "windspeed_10m",
+        "windspeed_10m_x",
+        "windspeed_10m_y",
+    )
     assert request.bounds.bbox == BoundingBox(-1, -1, 1, 1).bbox
 
 

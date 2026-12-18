@@ -9,6 +9,7 @@ import xarray as xr
 from d3tools.spatial import BoundingBox
 from d3tools.timestepping import Hour, TimeRange
 
+from door import DOORDownloader
 from door.core import (
     AbsenceReason,
     AssetNotPublished,
@@ -38,7 +39,7 @@ def _request(**overrides):
     return DownloadRequest(**values)
 
 
-def _decoded_dataset(issue_time, steps, *, include_y=True):
+def _decoded_dataset(issue_time, steps, *, include_y=True, include_derived=False):
     valid_times = np.array(
         [issue_time + dt.timedelta(hours=step) for step in steps],
         dtype="datetime64[ns]",
@@ -64,6 +65,36 @@ def _decoded_dataset(issue_time, steps, *, include_y=True):
             dims=("step", "latitude", "longitude"),
             coords=coordinates,
             attrs={"units": "m s**-1"},
+        )
+    if include_derived:
+        cumulative = np.arange(1, len(steps) + 1, dtype=float).reshape(-1, 1, 1)
+        fields.update(
+            {
+                "tp": xr.DataArray(
+                    cumulative * np.ones(shape) / 1000.0,
+                    dims=("step", "latitude", "longitude"),
+                    coords=coordinates,
+                    attrs={"units": "m"},
+                ),
+                "t2m": xr.DataArray(
+                    np.full(shape, 293.15),
+                    dims=("step", "latitude", "longitude"),
+                    coords=coordinates,
+                    attrs={"units": "K"},
+                ),
+                "d2m": xr.DataArray(
+                    np.full(shape, 283.15),
+                    dims=("step", "latitude", "longitude"),
+                    coords=coordinates,
+                    attrs={"units": "K"},
+                ),
+                "ssrd": xr.DataArray(
+                    cumulative * np.ones(shape) * 10800.0,
+                    dims=("step", "latitude", "longitude"),
+                    coords=coordinates,
+                    attrs={"units": "J m**-2"},
+                ),
+            }
         )
     return xr.Dataset(fields)
 
@@ -112,7 +143,15 @@ def test_capabilities_describe_fixed_experimental_ifs_control_product():
     assert capabilities.options[0].default == 144
     assert product.name == "ifs-control"
     assert product.default
-    assert product.variables == ("windspeed_10m_x", "windspeed_10m_y")
+    assert product.variables == (
+        "precipitation",
+        "temperature_2m",
+        "solar_radiation_downwards",
+        "relative_humidity_2m",
+        "windspeed_10m",
+        "windspeed_10m_x",
+        "windspeed_10m_y",
+    )
     assert product.spatial.coverage.bbox == (-180, -90, 180, 90)
     assert product.spatial.coordinate_reference_systems == ("EPSG:4326",)
     assert product.spatial.resolutions == (0.1, 0.25)
@@ -177,6 +216,38 @@ def test_issue_leads_apply_long_and_short_cycle_caps():
         6,
         9,
         12,
+    )
+
+
+def test_facade_defaults_to_every_declared_variable():
+    downloader = DOORDownloader(
+        source="ecmwf-opendata",
+        product="ifs-control",
+        bounds=BoundingBox(-1, -1, 1, 1),
+    )
+
+    request = downloader.build_request(
+        TimeRange(dt.datetime(2026, 12, 17), dt.datetime(2026, 12, 17))
+    )
+
+    assert request.variables == tuple(ecmwf_opendata._VARIABLES)
+
+
+def test_provider_parameters_are_ordered_and_deduplicated():
+    variables = (
+        "relative_humidity_2m",
+        "temperature_2m",
+        "windspeed_10m",
+        "windspeed_10m_x",
+        "precipitation",
+    )
+
+    assert ecmwf_opendata._provider_parameters(variables) == (
+        "2t",
+        "2d",
+        "10u",
+        "10v",
+        "tp",
     )
 
 
@@ -290,6 +361,54 @@ def test_fetch_translates_point_one_degree_resolution(monkeypatch):
     assert all(item.metadata["provider_resolution"] == "0p1" for item in items)
 
 
+def test_fetch_plans_derived_dependencies_and_records_provenance(monkeypatch):
+    requests = []
+
+    class Client:
+        session = SimpleNamespace(close=lambda: None)
+
+    monkeypatch.setattr(ecmwf_opendata, "_make_client", Client)
+
+    def retrieve(_client, provider_request, target):
+        requests.append(provider_request)
+        target.write_bytes(b"GRIB")
+        return SimpleNamespace(urls=())
+
+    monkeypatch.setattr(ecmwf_opendata, "_retrieve_issue", retrieve)
+    monkeypatch.setattr(
+        ecmwf_opendata,
+        "_open_grib",
+        lambda _path: _decoded_dataset(
+            dt.datetime(2026, 12, 17), (3, 6), include_derived=True
+        ),
+    )
+    variables = (
+        "relative_humidity_2m",
+        "temperature_2m",
+        "windspeed_10m",
+        "windspeed_10m_x",
+    )
+    result = ECMWFOpenDataSource().fetch(
+        _request(
+            variables=variables,
+            time=TimeRange(dt.datetime(2026, 12, 17), dt.datetime(2026, 12, 17)),
+            options={"max_lead_hours": 6},
+        )
+    )
+
+    with result:
+        items = list(result)
+
+    assert requests[0]["param"] == ["2t", "2d", "10u", "10v"]
+    assert [item.identity.variables[0] for item in items] == list(variables)
+    assert items[0].metadata["provider_parameters"] == ("2t", "2d")
+    assert items[0].metadata["decoded_fields"] == ("t2m", "d2m")
+    assert "provider_parameter" not in items[0].metadata
+    assert items[1].metadata["provider_parameter"] == "2t"
+    assert items[1].metadata["decoded_field"] == "t2m"
+    assert items[1].metadata["provider_parameters"] == ("2t",)
+
+
 def test_unpublished_issue_emits_one_event_and_continues(monkeypatch):
     class Client:
         session = SimpleNamespace(close=lambda: None)
@@ -364,6 +483,121 @@ def test_normalization_rejects_missing_requested_variable():
         )
 
 
+def test_normalization_transforms_all_new_variables():
+    issue = dt.datetime(2026, 12, 17)
+    variables = tuple(ecmwf_opendata._VARIABLES)
+    arrays = ecmwf_opendata._normalize_run(
+        _decoded_dataset(issue, (3, 6), include_derived=True),
+        variables,
+        issue,
+        (3, 6),
+        BoundingBox(-1, -1, 1, 1),
+    )
+
+    assert tuple(arrays) == variables
+    assert arrays["precipitation"].attrs["units"] == "mm"
+    assert arrays["precipitation"][:, 0, 0].values.tolist() == pytest.approx([1, 1])
+    assert arrays["temperature_2m"].attrs["units"] == "C"
+    assert arrays["temperature_2m"][:, 0, 0].values.tolist() == pytest.approx([20, 20])
+    assert arrays["solar_radiation_downwards"].attrs["units"] == "W m-2"
+    assert arrays["solar_radiation_downwards"][:, 0, 0].values.tolist() == pytest.approx(
+        [1, 1]
+    )
+    assert arrays["relative_humidity_2m"].attrs["units"] == "%"
+    assert arrays["relative_humidity_2m"][0, 0, 0].item() == pytest.approx(52.5116545)
+    expected_speed = np.hypot(
+        arrays["windspeed_10m_x"], arrays["windspeed_10m_y"]
+    )
+    xr.testing.assert_allclose(arrays["windspeed_10m"], expected_speed)
+    assert arrays["windspeed_10m"].attrs["units"] == "m s-1"
+
+
+@pytest.mark.parametrize(
+    ("cumulative_metres", "expected"),
+    [([-0.00001, 0.00099], [0.0, 1.0]), ([0.001, 0.00099], [1.0, 0.0])],
+)
+def test_precipitation_normalizes_negative_increments_through_tolerance(
+    cumulative_metres, expected
+):
+    issue = dt.datetime(2026, 12, 17)
+    dataset = _decoded_dataset(issue, (3, 6), include_derived=True)
+    dataset["tp"][:] = np.asarray(cumulative_metres).reshape(2, 1, 1)
+
+    arrays = ecmwf_opendata._normalize_run(
+        dataset,
+        ("precipitation",),
+        issue,
+        (3, 6),
+        BoundingBox(-1, -1, 1, 1),
+    )
+
+    assert arrays["precipitation"][:, 0, 0].values.tolist() == pytest.approx(expected)
+
+
+def test_precipitation_rejects_negative_increment_below_tolerance():
+    issue = dt.datetime(2026, 12, 17)
+    dataset = _decoded_dataset(issue, (3, 6), include_derived=True)
+    dataset["tp"][:] = np.asarray([0.001, 0.00098]).reshape(2, 1, 1)
+
+    with pytest.raises(DataValidationError, match="negative increment"):
+        ecmwf_opendata._normalize_run(
+            dataset,
+            ("precipitation",),
+            issue,
+            (3, 6),
+            BoundingBox(-1, -1, 1, 1),
+        )
+
+
+@pytest.mark.parametrize(
+    ("cumulative_joules", "raises"),
+    [([-108.0, 10692.0], False), ([-108.0001, 10691.9999], True)],
+)
+def test_solar_radiation_applies_negative_flux_tolerance(
+    cumulative_joules, raises
+):
+    issue = dt.datetime(2026, 12, 17)
+    dataset = _decoded_dataset(issue, (3, 6), include_derived=True)
+    dataset["ssrd"][:] = np.asarray(cumulative_joules).reshape(2, 1, 1)
+
+    if raises:
+        with pytest.raises(DataValidationError, match="negative increment"):
+            ecmwf_opendata._normalize_run(
+                dataset,
+                ("solar_radiation_downwards",),
+                issue,
+                (3, 6),
+                BoundingBox(-1, -1, 1, 1),
+            )
+    else:
+        arrays = ecmwf_opendata._normalize_run(
+            dataset,
+            ("solar_radiation_downwards",),
+            issue,
+            (3, 6),
+            BoundingBox(-1, -1, 1, 1),
+        )
+        assert arrays["solar_radiation_downwards"][:, 0, 0].values.tolist() == [
+            0.0,
+            1.0,
+        ]
+
+
+def test_transformation_rejects_unsupported_provider_units():
+    issue = dt.datetime(2026, 12, 17)
+    dataset = _decoded_dataset(issue, (3,), include_derived=True)
+    dataset["t2m"].attrs["units"] = "degF"
+
+    with pytest.raises(DataValidationError, match="unsupported units 'degF'"):
+        ecmwf_opendata._normalize_run(
+            dataset,
+            ("temperature_2m",),
+            issue,
+            (3,),
+            BoundingBox(-1, -1, 1, 1),
+        )
+
+
 def test_real_cfgrib_fixture_decodes_and_normalizes(tmp_path):
     path = tmp_path / "run.grib2"
     _write_grib_fixture(path)
@@ -421,3 +655,29 @@ def test_latest_discovery_checks_each_cycle_with_effective_horizon(
     assert all(call["param"] == ["10u", "10v"] for call in calls)
     assert all(call["resol"] == provider_resolution for call in calls)
     assert all(call["levtype"] == "sfc" for call in calls)
+
+
+def test_latest_discovery_deduplicates_derived_dependencies(monkeypatch):
+    calls = []
+
+    class Client:
+        session = SimpleNamespace(close=lambda: None)
+
+        def latest(self, *, request):
+            calls.append(request)
+            return dt.datetime(2026, 12, 17, request["time"])
+
+    monkeypatch.setattr(ecmwf_opendata, "_make_client", Client)
+
+    ECMWFOpenDataSource().get_last_published_ts(
+        _request(
+            variables=(
+                "relative_humidity_2m",
+                "temperature_2m",
+                "windspeed_10m",
+                "windspeed_10m_x",
+            )
+        )
+    )
+
+    assert all(call["param"] == ["2t", "2d", "10u", "10v"] for call in calls)

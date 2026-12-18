@@ -19,14 +19,22 @@ pytestmark = pytest.mark.skipif(
 def _request(time_range):
     return DownloadRequest(
         product="ifs-control",
-        variables=("windspeed_10m_x", "windspeed_10m_y"),
+        variables=(
+            "precipitation",
+            "temperature_2m",
+            "solar_radiation_downwards",
+            "relative_humidity_2m",
+            "windspeed_10m",
+            "windspeed_10m_x",
+            "windspeed_10m_y",
+        ),
         time=time_range,
         bounds=BoundingBox(8, 38.5, 10, 41.5),
         options={"max_lead_hours": 3},
     )
 
 
-def test_latest_issue_retrieves_and_decodes_both_wind_components():
+def test_latest_issue_retrieves_and_decodes_every_variable_family():
     """Verify current availability, indexed GRIB retrieval, and decoded structure."""
     source = ECMWFOpenDataSource()
     placeholder = TimeRange(
@@ -50,6 +58,11 @@ def test_latest_issue_retrieves_and_decodes_both_wind_components():
         ]
 
     assert observations == [
+        (("precipitation",), ("time", "lat", "lon"), 1, "mm"),
+        (("temperature_2m",), ("time", "lat", "lon"), 1, "C"),
+        (("solar_radiation_downwards",), ("time", "lat", "lon"), 1, "W m-2"),
+        (("relative_humidity_2m",), ("time", "lat", "lon"), 1, "%"),
+        (("windspeed_10m",), ("time", "lat", "lon"), 1, "m s-1"),
         (("windspeed_10m_x",), ("time", "lat", "lon"), 1, "m s**-1"),
         (("windspeed_10m_y",), ("time", "lat", "lon"), 1, "m s**-1"),
     ]
