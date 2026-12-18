@@ -211,6 +211,33 @@ def test_events_are_contextual_detailed_and_logged_once(caplog):
     assert "secret" not in caplog.text
 
 
+def test_asset_progress_does_not_invent_aggregation(caplog):
+    caplog.set_level(logging.INFO, logger="door.test")
+    capabilities = _capabilities()
+    request = capabilities.resolve_request(
+        _request(aggregations={"rain": ("min", "max", "sum")})
+    )
+    result = DownloadResult(
+        lambda context: (),
+        events=(
+            ProgressEvent(
+                code="assets_retrieved",
+                message="Retrieved remote asset",
+                scope={
+                    "variable": "rain",
+                    "valid_time": Day(2024, 1),
+                    "elapsed_seconds": 12.5,
+                },
+            ),
+        ),
+    )
+
+    _observer(_Destination(), result, request, capabilities)
+
+    assert "elapsed_seconds=12.5" in caplog.text
+    assert "aggregation=unknown" not in caplog.text
+
+
 def test_failed_write_is_not_reported_as_saved_and_keeps_item_context(caplog):
     caplog.set_level(logging.DEBUG, logger="door.test")
     capabilities = _capabilities(variables=("rain", "temperature"))

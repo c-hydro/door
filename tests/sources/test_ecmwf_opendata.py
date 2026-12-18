@@ -1,6 +1,7 @@
 """Offline contract tests for the ECMWF Open Data forecast source."""
 
 import datetime as dt
+import logging
 import sys
 from types import SimpleNamespace
 
@@ -19,6 +20,7 @@ from door.core import (
     DataValidationError,
     DownloadRequest,
     ForecastDataItem,
+    ProgressEvent,
     RequestValidationError,
     SupportStatus,
     TimeModel,
@@ -267,7 +269,7 @@ def test_fetch_is_lazy_groups_each_issue_and_yields_per_variable(monkeypatch):
     def retrieve(_client, provider_request, target):
         operations.append((provider_request, target.name))
         target.write_bytes(b"GRIB")
-        return SimpleNamespace(urls=("https://data.example/run.grib2",))
+        return SimpleNamespace(urls=("https://data.example/run.grib2",), size=123)
 
     monkeypatch.setattr(ecmwf_opendata, "_retrieve_issue", retrieve)
 
@@ -324,6 +326,21 @@ def test_fetch_is_lazy_groups_each_issue_and_yields_per_variable(monkeypatch):
         assert item.metadata["provider_parameter"] in {"10u", "10v"}
         assert item.identity.resolution == 0.25
         assert item.metadata["provider_resolution"] == "0p25"
+    assert [event.code for event in result.events] == [
+        "asset_retrieval_started",
+        "assets_retrieved",
+        "asset_retrieval_started",
+        "assets_retrieved",
+    ]
+    assert all(isinstance(event, ProgressEvent) for event in result.events)
+    event = result.events[1]
+    assert event.scope["issue_time"] == dt.datetime(2026, 12, 17)
+    assert event.scope["variables"] == ("windspeed_10m_x", "windspeed_10m_y")
+    assert event.scope["provider_resolution"] == "0p25"
+    assert event.scope["lead_hours"] == (3, 6)
+    assert event.scope["provider_urls"] == ("https://data.example/run.grib2",)
+    assert event.scope["download_size"] == 123
+    assert event.scope["elapsed_seconds"] >= 0
 
 
 def test_dataset_representation_yields_one_ordered_dataset_per_issue(monkeypatch):
@@ -477,9 +494,78 @@ def test_unpublished_issue_emits_one_event_and_continues(monkeypatch):
 
     assert len(items) == 1
     assert items[0].identity.issue_time == dt.datetime(2026, 12, 17, 6)
-    assert len(result.events) == 1
-    assert result.events[0].reason is AbsenceReason.NOT_PUBLISHED
-    assert result.events[0].scope["issue_time"] == dt.datetime(2026, 12, 17)
+    assert len(result.events) == 4
+    assert result.events[0].code == "asset_retrieval_started"
+    assert result.events[1].reason is AbsenceReason.NOT_PUBLISHED
+    assert result.events[1].scope["issue_time"] == dt.datetime(2026, 12, 17)
+    assert result.events[2].code == "asset_retrieval_started"
+    assert isinstance(result.events[3], ProgressEvent)
+    assert result.events[3].code == "assets_retrieved"
+
+
+def test_ecmwf_logging_is_suppressed_without_affecting_other_loggers(caplog):
+    sdk_logger = logging.getLogger("ecmwf.opendata.client")
+    package_logger = logging.getLogger("ecmwf.opendata")
+    unrelated_logger = logging.getLogger("door.test.unrelated")
+    original_level = package_logger.level
+    original_sdk_level = sdk_logger.level
+    try:
+        package_logger.setLevel(logging.NOTSET)
+        sdk_logger.setLevel(logging.WARNING)
+        with caplog.at_level(logging.WARNING):
+            with ecmwf_opendata._silence_ecmwf_logging():
+                sdk_logger.warning("sdk message")
+                unrelated_logger.warning("unrelated message")
+    finally:
+        package_logger.setLevel(original_level)
+        sdk_logger.setLevel(original_sdk_level)
+
+    assert "sdk message" not in caplog.messages
+    assert "unrelated message" in caplog.messages
+
+
+def test_ecmwf_logging_state_is_restored_after_failure():
+    logger = logging.getLogger("ecmwf.opendata")
+    original_state = (
+        logger.level,
+        logger.disabled,
+        tuple(logger.handlers),
+        tuple(logger.filters),
+        logger.propagate,
+    )
+    handler = logging.NullHandler()
+    filter_ = logging.Filter("ecmwf.opendata.client")
+    try:
+        logger.setLevel(logging.DEBUG)
+        logger.disabled = False
+        logger.handlers[:] = [handler]
+        logger.filters[:] = [filter_]
+        logger.propagate = False
+        expected_state = (
+            logger.level,
+            logger.disabled,
+            tuple(logger.handlers),
+            tuple(logger.filters),
+            logger.propagate,
+        )
+
+        with pytest.raises(RuntimeError, match="boom"):
+            with ecmwf_opendata._silence_ecmwf_logging():
+                raise RuntimeError("boom")
+
+        assert (
+            logger.level,
+            logger.disabled,
+            tuple(logger.handlers),
+            tuple(logger.filters),
+            logger.propagate,
+        ) == expected_state
+    finally:
+        logger.setLevel(original_state[0])
+        logger.disabled = original_state[1]
+        logger.handlers[:] = original_state[2]
+        logger.filters[:] = original_state[3]
+        logger.propagate = original_state[4]
 
 
 def test_early_result_close_releases_client(monkeypatch):

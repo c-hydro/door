@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 import warnings
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
@@ -25,6 +26,7 @@ from door.core import (
     DownloadContext,
     DownloadRequest,
     ProductCapabilities,
+    ProgressEvent,
     SourceCapabilities,
     SpatialCapabilities,
     SupportStatus,
@@ -212,12 +214,28 @@ class JRADataSource(DataSource):
             for variable in request.variables:
                 specification = _VARIABLES[variable]
                 url = _monthly_url(specification, month)
+                event_scope = {
+                    "variable": variable,
+                    "valid_time": month,
+                    "provider_url": url,
+                }
+                context.emit(
+                    ProgressEvent(
+                        code="asset_retrieval_started",
+                        message="Opening JRA-3Q remote asset",
+                        scope=event_scope,
+                    )
+                )
+                started_at = time.monotonic()
                 try:
                     dataset = _open_month_dataset(url)
                 except AssetNotPublished:
                     _emit_month_absences(context, variable, timesteps)
                     continue
 
+                retrieved_outputs: list[
+                    tuple[xr.DataArray, Mapping[str, Any]]
+                ] = []
                 with closing(dataset):
                     monthly_data = _normalized_month_data(
                         dataset,
@@ -243,16 +261,29 @@ class JRADataSource(DataSource):
                             continue
                         for method in request.aggregations[variable]:
                             aggregated = _aggregate(selected, method).load()
-                            yield (
-                                aggregated,
-                                {
-                                    "variables": (variable,),
-                                    "aggregations": {variable: method},
-                                    "valid_time": timestep,
-                                    "provider_url": url,
-                                    "resolution": _RESOLUTION,
-                                },
+                            retrieved_outputs.append(
+                                (
+                                    aggregated,
+                                    {
+                                        "variables": (variable,),
+                                        "aggregations": {variable: method},
+                                        "valid_time": timestep,
+                                        "provider_url": url,
+                                        "resolution": _RESOLUTION,
+                                    },
+                                )
                             )
+                context.emit(
+                    ProgressEvent(
+                        code="assets_retrieved",
+                        message="Retrieved JRA-3Q monthly source asset",
+                        scope={
+                            **event_scope,
+                            "elapsed_seconds": round(time.monotonic() - started_at, 3),
+                        },
+                    )
+                )
+                yield from retrieved_outputs
 
     def get_last_published_ts(self, request: DownloadRequest) -> TimeStep:
         """Return the newest complete timestep common to selected JRA streams.

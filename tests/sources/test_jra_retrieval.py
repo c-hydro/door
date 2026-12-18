@@ -14,6 +14,7 @@ from door.core import (
     AssetNotPublished,
     DecodeError,
     DownloadRequest,
+    ProgressEvent,
     TransportError,
 )
 from door.sources import jra
@@ -90,6 +91,16 @@ def test_temperature_methods_share_one_monthly_open_and_close(monkeypatch):
         {"temperature": "mean"},
     ]
     assert all(item.identity.resolution == 0.375 for item in items)
+    assert [event.code for event in result.events] == [
+        "asset_retrieval_started",
+        "assets_retrieved",
+    ]
+    event = result.events[1]
+    assert isinstance(event, ProgressEvent)
+    assert event.scope["variable"] == "temperature"
+    assert event.scope["valid_time"] == Month(2024, 1)
+    assert event.scope["provider_url"] == opened[0]
+    assert event.scope["elapsed_seconds"] >= 0
 
 
 def test_early_result_close_releases_open_monthly_dataset(monkeypatch):
@@ -105,6 +116,10 @@ def test_early_result_close_releases_open_monthly_dataset(monkeypatch):
         assert first.identity.aggregations == {"temperature": "min"}
 
     assert closed == [True]
+    assert [event.code for event in result.events] == [
+        "asset_retrieval_started",
+        "assets_retrieved",
+    ]
 
 
 def test_precipitation_keeps_legacy_hourly_rate_conversion(monkeypatch):
@@ -198,8 +213,14 @@ def test_dataset_representation_does_not_yield_partial_timestep(monkeypatch):
     with result:
         assert list(result) == []
 
-    assert len(result.events) == 1
-    assert result.events[0].scope["variable"] == "temperature"
+    assert len(result.events) == 4
+    assert isinstance(result.events[0], ProgressEvent)
+    assert result.events[0].code == "asset_retrieval_started"
+    assert result.events[0].scope["variable"] == "precipitation"
+    assert result.events[1].code == "assets_retrieved"
+    assert result.events[2].code == "asset_retrieval_started"
+    assert result.events[3].reason is AbsenceReason.NOT_PUBLISHED
+    assert result.events[3].scope["variable"] == "temperature"
 
 
 def test_incomplete_hourly_timestep_emits_absence(monkeypatch):
@@ -210,9 +231,12 @@ def test_incomplete_hourly_timestep_emits_absence(monkeypatch):
     with result:
         assert list(result) == []
 
-    assert len(result.events) == 1
-    assert result.events[0].reason is AbsenceReason.NOT_PUBLISHED
-    assert result.events[0].scope["variable"] == "temperature"
+    assert len(result.events) == 3
+    assert result.events[0].code == "asset_retrieval_started"
+    assert result.events[1].reason is AbsenceReason.NOT_PUBLISHED
+    assert result.events[1].scope["variable"] == "temperature"
+    assert isinstance(result.events[2], ProgressEvent)
+    assert result.events[2].code == "assets_retrieved"
 
 
 def test_missing_month_emits_one_absence_per_requested_timestep(monkeypatch):
@@ -225,8 +249,9 @@ def test_missing_month_emits_one_absence_per_requested_timestep(monkeypatch):
     with result:
         assert list(result) == []
 
-    assert len(result.events) == 2
-    assert {event.scope["valid_time"] for event in result.events} == {
+    assert len(result.events) == 3
+    assert result.events[0].code == "asset_retrieval_started"
+    assert {event.scope["valid_time"] for event in result.events[1:]} == {
         Day(2024, 1),
         Day(2024, 2),
     }

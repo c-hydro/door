@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import datetime as dt
+import logging
+import time
 from collections.abc import Iterable, Mapping, Sequence
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -29,6 +31,7 @@ from door.core import (
     EnsembleIdentity,
     OptionCapability,
     ProductCapabilities,
+    ProgressEvent,
     RequestValidationError,
     SourceCapabilities,
     SpatialCapabilities,
@@ -171,6 +174,20 @@ class ECMWFOpenDataSource(DataSource):
                     steps,
                     request.resolution,
                 )
+                retrieval_scope = {
+                    "issue_time": issue_time,
+                    "variables": request.variables,
+                    "provider_resolution": _PROVIDER_RESOLUTIONS[request.resolution],
+                    "lead_hours": (steps[0], steps[-1]),
+                }
+                context.emit(
+                    ProgressEvent(
+                        code="asset_retrieval_started",
+                        message="Retrieving ECMWF Open Data forecast issue",
+                        scope=retrieval_scope,
+                    )
+                )
+                started_at = time.monotonic()
                 try:
                     retrieval = _retrieve_issue(client, provider_request, target)
                 except AssetNotPublished:
@@ -185,6 +202,22 @@ class ECMWFOpenDataSource(DataSource):
                         )
                     )
                     continue
+
+                event_scope = {
+                    **retrieval_scope,
+                    "provider_urls": _retrieval_urls(retrieval),
+                    "elapsed_seconds": round(time.monotonic() - started_at, 3),
+                }
+                download_size = getattr(retrieval, "size", None)
+                if download_size is not None:
+                    event_scope["download_size"] = download_size
+                context.emit(
+                    ProgressEvent(
+                        code="assets_retrieved",
+                        message="Retrieved ECMWF Open Data forecast issue",
+                        scope=event_scope,
+                    )
+                )
 
                 dataset = _open_grib(target)
                 with closing(dataset):
@@ -286,26 +319,64 @@ class _TimeoutSession(requests.Session):
 
 def _make_client():
     """Construct the optional ECMWF client only when provider I/O begins."""
-    try:
-        from ecmwf.opendata import Client
-    except ModuleNotFoundError as error:
-        raise ModuleNotFoundError(
-            "ECMWF Open Data support requires 'pip install cima-door[forecast-grib]'",
-            name=error.name,
-        ) from error
+    with _silence_ecmwf_logging():
+        try:
+            from ecmwf.opendata import Client
+        except ModuleNotFoundError as error:
+            raise ModuleNotFoundError(
+                "ECMWF Open Data support requires 'pip install cima-door[forecast-grib]'",
+                name=error.name,
+            ) from error
 
-    client = Client(
-        source="ecmwf",
-        model=_MODEL,
-        preserve_request_order=False,
-        infer_stream_keyword=False,
-        maximum_retries=_CLIENT_MAXIMUM_RETRIES,
-        retry_after=_CLIENT_RETRY_AFTER_SECONDS,
-    )
+        client = Client(
+            source="ecmwf",
+            model=_MODEL,
+            preserve_request_order=False,
+            infer_stream_keyword=False,
+            maximum_retries=_CLIENT_MAXIMUM_RETRIES,
+            retry_after=_CLIENT_RETRY_AFTER_SECONDS,
+        )
     old_session = client.session
     client.session = _TimeoutSession()
     old_session.close()
     return client
+
+
+@contextmanager
+def _silence_ecmwf_logging():
+    """Temporarily suppress SDK records without changing unrelated loggers."""
+    package_name = "ecmwf.opendata"
+    package_logger = logging.getLogger(package_name)
+    loggers = [
+        package_logger,
+        *(
+            logger
+            for name, logger in logging.Logger.manager.loggerDict.items()
+            if name.startswith(f"{package_name}.") and isinstance(logger, logging.Logger)
+        ),
+    ]
+    states = {
+        logger: (
+            logger.level,
+            logger.disabled,
+            tuple(logger.handlers),
+            tuple(logger.filters),
+            logger.propagate,
+        )
+        for logger in loggers
+    }
+    package_logger.setLevel(logging.CRITICAL + 1)
+    for logger in loggers[1:]:
+        logger.disabled = True
+    try:
+        yield
+    finally:
+        for logger, state in states.items():
+            logger.setLevel(state[0])
+            logger.disabled = state[1]
+            logger.handlers[:] = state[2]
+            logger.filters[:] = state[3]
+            logger.propagate = state[4]
 
 
 def _close_client(client) -> None:
@@ -372,7 +443,8 @@ def _provider_parameters(variables: Sequence[str]) -> tuple[str, ...]:
 def _retrieve_issue(client, request: Mapping[str, Any], target: Path):
     """Retrieve one issue and translate SDK transport failures."""
     try:
-        return client.retrieve(request=request, target=str(target))
+        with _silence_ecmwf_logging():
+            return client.retrieve(request=request, target=str(target))
     except requests.HTTPError as error:
         if error.response is not None and error.response.status_code == 404:
             raise AssetNotPublished("ECMWF issue is not published") from error
@@ -612,7 +684,8 @@ def _latest_issue(
         "param": list(_provider_parameters(variables)),
     }
     try:
-        latest = client.latest(request=request)
+        with _silence_ecmwf_logging():
+            latest = client.latest(request=request)
     except (requests.RequestException, OSError, ValueError) as error:
         raise TransportError(
             f"unable to discover latest ECMWF {issue_hour:02d} UTC issue"

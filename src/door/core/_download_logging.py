@@ -35,6 +35,7 @@ _SAFE_SCOPE_FIELDS = (
     "product",
     "publication_state",
     "partition",
+    "elapsed_seconds",
 )
 
 
@@ -50,7 +51,7 @@ def log_request(
         "Getting data:\n"
         "  source: %s\n"
         "  product: %s\n"
-        "  time: %s to %s\n"
+        "  time: %s\n"
         "  temporal frequency: %s\n"
         "  bounds: %s\n"
         "  variables: %s\n"
@@ -59,8 +60,7 @@ def log_request(
         "  options: %s",
         capabilities.source,
         product.name,
-        request.time.start,
-        request.time.end,
+        _display_value(request.time),
         request.temporal_frequency,
         request.bounds.bbox,
         request.variables,
@@ -163,6 +163,12 @@ class DownloadLogObserver:
             and len(self._request.aggregations[variable]) == 1
         ):
             values["aggregation"] = self._request.aggregations[variable][0]
+        if (
+            isinstance(event, ProgressEvent)
+            and "aggregation" not in values
+            and "agg_method" not in values
+        ):
+            values["agg_method"] = None
 
         return self._make_details(values, withtime=True)
 
@@ -203,6 +209,7 @@ class DownloadLogObserver:
             "lead_seconds",
             "member",
             "partition",
+            "elapsed_seconds",
         ):
             if key in options:
                 details.append((key, options[key]))
@@ -223,11 +230,10 @@ class DownloadLogObserver:
             self._logger.error("Could not save %s: %s", subject.lower(), safe_error)
         else:
             self._logger.error(
-                "Could not get requested data [source=%s, time=%s to %s, "
+                "Could not get requested data [source=%s, time=%s, "
                 "variables=%s, aggregations=%s]: %s",
                 self._capabilities.source,
-                self._request.time.start,
-                self._request.time.end,
+                _display_value(self._request.time),
                 self._request.variables,
                 _safe_value(self._request.aggregations),
                 safe_error,
@@ -312,7 +318,13 @@ def _display_value(value: Any) -> str:
             return value.start.date().isoformat()
         if value.start == value.end:
             return value.start.isoformat(sep=" ")
-        return f"{value.start.isoformat(sep=' ')} to {value.end.isoformat(sep=' ')}"
+        if value.unit == "m":
+            return value.start.strftime("%Y-%m")
+        if value.unit == "y":
+            return value.start.strftime("%Y")
+        if value.unit == "h":
+            return f"{value.start.isoformat(sep=' ')} to {value.end.isoformat(sep=' ')}"
+        return f"{value.start.strftime("%Y-%m-%d")} to {value.end.strftime("%Y-%m-%d")}"
     if isinstance(value, TimeRange):
         return f"{value.start.isoformat(sep=' ')} to {value.end.isoformat(sep=' ')}"
     if isinstance(value, dt.datetime):
