@@ -81,6 +81,59 @@ def open_netcdf(
         ) from error
 
 
+def open_grib(source: str | Path, *, source_name: str | None = None) -> xr.Dataset:
+    """Open and merge compatible groups from a GRIB asset without an index file.
+
+    The returned dataset owns every backend group and must be closed by the caller.
+
+    Args:
+        source: Local GRIB path.
+        source_name: Optional provider name included in decode errors.
+
+    Returns:
+        One caller-owned dataset containing compatible decoded fields.
+
+    Raises:
+        DecodeError: If cfgrib cannot decode or merge the asset.
+        ModuleNotFoundError: If the GRIB dependency is not installed.
+    """
+    label = f"{source_name} " if source_name is not None else ""
+    path = Path(source)
+    try:
+        import cfgrib
+
+        datasets = cfgrib.open_datasets(path, backend_kwargs={"indexpath": ""})
+    except ModuleNotFoundError:
+        raise
+    except Exception as error:
+        raise DecodeError(f"unable to decode {label}GRIB: {path.name}") from error
+
+    try:
+        decoded = xr.merge(
+            [
+                dataset.drop_vars(
+                    ["heightAboveGround", "surface"],
+                    errors="ignore",
+                )
+                for dataset in datasets
+            ],
+            compat="no_conflicts",
+            join="exact",
+            combine_attrs="drop_conflicts",
+        )
+    except Exception as error:
+        for dataset in datasets:
+            dataset.close()
+        raise DecodeError(f"unable to decode {label}GRIB: {path.name}") from error
+
+    def close() -> None:
+        for dataset in datasets:
+            dataset.close()
+
+    decoded.set_close(close)
+    return decoded
+
+
 def open_raster(
     source: str | Path,
     *,

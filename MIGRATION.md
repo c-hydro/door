@@ -26,6 +26,7 @@ Being discoverable through `door.available_sources()` is not a stability claim.
 | CHIRPS | Experimental | Monitoring | `raster` | Scheduled | `src/door/sources/chirps.py`, `tests/sources/test_chirps_*`, `tests/live/test_chirps_health.py` |
 | JRA | Experimental | Monitoring | `netcdf` | Scheduled | `src/door/sources/jra.py`, `tests/sources/test_jra_*`, `tests/live/test_jra_health.py` |
 | ECMWF Open Data | Experimental | Forecast | `forecast-grib` | Scheduled | `src/door/sources/ecmwf_opendata.py`, `tests/sources/test_ecmwf_opendata*`, `tests/live/test_ecmwf_opendata_health.py` |
+| CDS (ERA5) | Experimental | Monitoring | `cds` | Opt-in/manual | `src/door/sources/cds.py`, `tests/sources/test_cds_*`, `tests/live/test_cds_health.py` |
 
 No migrated source is stable. Ownership and the complete stable-source acceptance
 decision have not been recorded in a machine-readable source registry.
@@ -43,7 +44,6 @@ means compatibility availability, not certification against the new source contr
 | DROPS2 | `drops` | `door.legacy_sources.drops2.drops2_downloader` |
 | E-OBS | `netcdf` | `door.legacy_sources.eobs.eobs_downloader` |
 | EDOGDO | `raster` | `door.legacy_sources.edogdo.edogdo_downloader` |
-| ERA5 | `cds` | `door.legacy_sources.cds.era5_downloader` |
 | GLOFAS | `cds` | `door.legacy_sources.cds.glofas_downloader` |
 | GRACE | `earthdata` | `door.legacy_sources.earthdata.grace_downloader` |
 | HSAF | `raster` | `door.legacy_sources.hsaf.hsaf_downloader` |

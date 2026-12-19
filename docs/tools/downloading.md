@@ -176,6 +176,47 @@ Availability discovery reads the THREDDS catalog for each selected variable and 
 the newest complete month common to all selected streams. No credentials are required
 for the current public endpoint.
 
+## CDS ERA5 products
+
+The Copernicus Climate Data Store adapter is registered under canonical source `CDS`.
+`ERA5` remains a compatibility alias. Its products are `era5`, backed by the
+0.25-degree ERA5 single-level dataset, and `era5-land`, backed by the 0.1-degree
+ERA5-Land dataset. Both are experimental monitoring products.
+
+The products expose precipitation, 2 m temperature, downward solar radiation, 2 m
+relative humidity, combined 10 m wind speed, and the 10 m U and V components. Outputs
+may be hourly, daily, dekadal, or monthly. Precipitation is summed; other variables
+support mean, minimum, and maximum aggregation. An hourly output contains one native
+hourly value and is never interpolated.
+
+Precipitation is returned in `mm`, temperature in `C`, solar radiation as hourly mean
+flux in `W m-2`, relative humidity in `%`, and wind in `m s-1`. Precipitation and solar
+radiation accumulations are labelled with the hour they describe rather than their
+provider interval-end timestamp, keeping midnight values in the preceding day.
+
+```python
+from door import DOORDownloader
+
+downloader = DOORDownloader(
+    source="CDS",
+    product="era5",
+    variables=("precipitation", "temperature_2m", "windspeed_10m"),
+    bounds=[8, 38.5, 10, 41.5],
+    temporal_frequency="daily",
+    aggregations={
+        "precipitation": "sum",
+        "temperature_2m": ("mean", "min", "max"),
+        "windspeed_10m": "mean",
+    },
+)
+```
+
+Retrieval uses `cdsapi`, which discovers the CDS URL and key from the user's
+`.cdsapirc` file. Credentials are not source options and are not logged. Use
+`door.sources.cds.translate_legacy_configuration()` to convert the former long product
+names, provider variable names, and positional aggregation options explicitly before
+constructing the facade.
+
 ## ECMWF Open Data forecasts
 
 ECMWF Open Data is registered under source `ecmwf-opendata` with the default product
