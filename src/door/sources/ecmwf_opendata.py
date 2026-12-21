@@ -47,6 +47,7 @@ from door.utils.meteorology import (
     relative_humidity_from_dewpoint,
 )
 from door.utils.planning import ordered_dependencies
+from door.utils.spatial import encode_geographic_metadata
 
 __all__ = ["DecodeError", "ECMWFOpenDataSource"]
 
@@ -168,6 +169,9 @@ class ECMWFOpenDataSource(DataSource):
             DataValidationError: If decoded content is incomplete or malformed.
         """
         client = _make_client()
+        output_crs = self.capabilities.validate_request(
+            request
+        ).spatial.coordinate_reference_systems[0]
         try:
             for issue_time in _issue_times(request.time):
                 steps = _lead_hours(issue_time, request.options["max_lead_hours"])
@@ -231,6 +235,7 @@ class ECMWFOpenDataSource(DataSource):
                         issue_time,
                         steps,
                         request.bounds,
+                        output_crs,
                     )
                 provider_urls = _retrieval_urls(retrieval)
                 common_metadata = {
@@ -439,6 +444,7 @@ def _normalize_run(
     issue_time: dt.datetime,
     steps: Sequence[int],
     bounds: BoundingBox,
+    output_crs: str,
 ) -> dict[str, xr.DataArray]:
     """Validate and detach every requested variable from a decoded run."""
     expected_times = tuple(issue_time + dt.timedelta(hours=step) for step in steps)
@@ -456,6 +462,7 @@ def _normalize_run(
             field,
             expected_times,
             bounds,
+            output_crs,
         )
     return {
         variable: _transform_variable(
@@ -463,6 +470,7 @@ def _normalize_run(
             _VARIABLES[variable],
             decoded,
             issue_time,
+            output_crs,
         )
         for variable in variables
     }
@@ -473,6 +481,7 @@ def _transform_variable(
     specification: _Variable,
     decoded: Mapping[str, xr.DataArray],
     issue_time: dt.datetime,
+    output_crs: str,
 ) -> xr.DataArray:
     """Build one public output from normalized decoded fields."""
     fields = [decoded[name] for name in specification.decoded_fields]
@@ -512,8 +521,7 @@ def _transform_variable(
     else:  # pragma: no cover - specifications are module-owned constants
         raise RuntimeError(f"unknown ECMWF transformation: {transformation}")
     output = output.rename(variable)
-    output.attrs["crs"] = "EPSG:4326"
-    return output.load()
+    return encode_geographic_metadata(output.load(), output_crs)
 
 
 def _require_units(
@@ -547,6 +555,7 @@ def _normalize_array(
     variable: str,
     expected_times: Sequence[dt.datetime],
     bounds: BoundingBox,
+    output_crs: str,
 ) -> xr.DataArray:
     """Normalize one cfgrib field into the public array contract."""
     if "step" in array.dims and "time" in array.coords:
@@ -591,9 +600,10 @@ def _normalize_array(
     if array.sizes["lat"] == 0 or array.sizes["lon"] == 0:
         raise DataValidationError("ECMWF field does not overlap requested bounds")
     array = array.transpose("time", "lat", "lon").rename(variable)
-    array.attrs = dict(array.attrs)
-    array.attrs["crs"] = "EPSG:4326"
-    return array.where(array.notnull()).load()
+    return encode_geographic_metadata(
+        array.where(array.notnull()).load(),
+        output_crs,
+    )
 
 
 def _retrieval_urls(retrieval: object) -> tuple[str, ...]:

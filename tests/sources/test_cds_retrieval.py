@@ -158,6 +158,7 @@ def test_derived_fields_match_agreed_units_and_values():
             "solar_radiation_downwards",
         ),
         BoundingBox(-1, -1, 1, 1),
+        "EPSG:4326",
     )
 
     assert float(arrays["windspeed_10m"].mean()) == pytest.approx(5.0)

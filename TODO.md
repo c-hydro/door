@@ -7,7 +7,6 @@
 - data mirrors for stability (AWS, etc)
 
 ### CDS
-- check and fix persistence error with ERA5
 - fix get_last_ts() ideally by looking up the actual last available date, or at least by fixing the transformation from date to timestep
 
 ## Architecture changes

@@ -41,6 +41,7 @@ from door.utils.io import open_grib
 from door.utils.logging import silence_package_logging
 from door.utils.meteorology import relative_humidity_from_dewpoint
 from door.utils.planning import ordered_dependencies
+from door.utils.spatial import encode_geographic_metadata
 
 _ERA5 = "era5"
 _ERA5_LAND = "era5-land"
@@ -203,6 +204,9 @@ class CDSDataSource(DataSource):
     ) -> Iterable[tuple[xr.DataArray, Mapping[str, Any]]]:
         """Retrieve each calendar-month unit once and yield concrete aggregates."""
         client = _make_client(request.product)
+        output_crs = self.capabilities.validate_request(
+            request
+        ).spatial.coordinate_reference_systems[0]
         try:
             for month, timesteps in _group_timesteps_by_month(request.timesteps):
                 provider_requests = _provider_requests(request, month, timesteps)
@@ -253,6 +257,7 @@ class CDSDataSource(DataSource):
                         dataset,
                         request.variables,
                         request.bounds,
+                        output_crs,
                     )
                     retrieved = list(
                         _aggregate_outputs(normalized, request, timesteps, context)
@@ -508,6 +513,7 @@ def _normalize_dataset(
     dataset: xr.Dataset,
     variables: Sequence[str],
     bounds: BoundingBox,
+    output_crs: str,
 ) -> dict[str, xr.DataArray]:
     """Normalize provider fields and derive every selected public variable."""
     decoded_names = ordered_dependencies(
@@ -517,14 +523,23 @@ def _normalize_dataset(
     for name in decoded_names:
         if name not in dataset:
             raise DataValidationError(f"CDS ERA5 asset is missing decoded field '{name}'")
-        decoded[name] = _normalize_array(dataset[name], bounds)
+        decoded[name] = _normalize_array(dataset[name], bounds, output_crs)
     return {
-        variable: _transform_variable(variable, _VARIABLES[variable], decoded)
+        variable: _transform_variable(
+            variable,
+            _VARIABLES[variable],
+            decoded,
+            output_crs,
+        )
         for variable in variables
     }
 
 
-def _normalize_array(array: xr.DataArray, bounds: BoundingBox) -> xr.DataArray:
+def _normalize_array(
+    array: xr.DataArray,
+    bounds: BoundingBox,
+    output_crs: str,
+) -> xr.DataArray:
     """Normalize a cfgrib field to time, latitude, and longitude dimensions."""
     if "step" in array.dims and "valid_time" in array.coords:
         array = array.assign_coords(time=array.valid_time).swap_dims({"step": "time"})
@@ -560,15 +575,17 @@ def _normalize_array(array: xr.DataArray, bounds: BoundingBox) -> xr.DataArray:
     if array.sizes["lat"] == 0 or array.sizes["lon"] == 0:
         raise DataValidationError("CDS ERA5 field does not overlap requested bounds")
     array = array.transpose("time", "lat", "lon")
-    array.attrs = dict(array.attrs)
-    array.attrs["crs"] = "EPSG:4326"
-    return array.where(array.notnull()).load()
+    return encode_geographic_metadata(
+        array.where(array.notnull()).load(),
+        output_crs,
+    )
 
 
 def _transform_variable(
     variable: str,
     specification: _Variable,
     decoded: Mapping[str, xr.DataArray],
+    output_crs: str,
 ) -> xr.DataArray:
     """Build one normalized public variable from decoded provider fields."""
     fields = [decoded[name] for name in specification.decoded_fields]
@@ -601,8 +618,7 @@ def _transform_variable(
     if specification.accumulated:
         output = output.assign_coords(time=output.time - np.timedelta64(1, "h"))
     output = output.rename(variable)
-    output.attrs["crs"] = "EPSG:4326"
-    return output.load()
+    return encode_geographic_metadata(output.load(), output_crs)
 
 
 def _require_units(array: xr.DataArray, expected: set[str], variable: str) -> None:

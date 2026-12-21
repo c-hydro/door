@@ -35,6 +35,7 @@ jobs:
           src/door/utils/http.py
           src/door/utils/processes.py
           src/door/utils/retry.py
+          src/door/utils/spatial.py
           src/door/sources
           tests
       - name: Run tests

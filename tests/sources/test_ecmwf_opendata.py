@@ -290,7 +290,8 @@ def test_fetch_is_lazy_groups_each_issue_and_yields_per_variable(monkeypatch):
                 item.payload.dims,
                 item.payload.name,
                 item.payload.attrs["units"],
-                item.payload.attrs["crs"],
+                item.payload.rio.crs.to_epsg(),
+                item.payload.attrs.get("crs"),
                 item.payload.lon.values.tolist(),
                 item.payload.lat.values.tolist(),
             )
@@ -316,11 +317,12 @@ def test_fetch_is_lazy_groups_each_issue_and_yields_per_variable(monkeypatch):
     assert all(item.identity.lead_time == dt.timedelta(hours=3) for item in items)
     assert all(item.identity.ensemble.members == ("deterministic",) for item in items)
     for item, details in zip(items, payload_details, strict=True):
-        dims, name, units, crs, longitude, latitude = details
+        dims, name, units, epsg, crs_attribute, longitude, latitude = details
         assert dims == ("time", "lat", "lon")
         assert name == item.identity.variables[0]
         assert units == "m s**-1"
-        assert crs == "EPSG:4326"
+        assert epsg == 4326
+        assert crs_attribute is None
         assert longitude == [-1.0, 0.0, 1.0]
         assert latitude == [-1.0, 0.0, 1.0]
         assert item.metadata["provider_parameter"] in {"10u", "10v"}
@@ -603,6 +605,7 @@ def test_normalization_rejects_missing_requested_variable():
             dt.datetime(2026, 12, 17),
             (3,),
             BoundingBox(-1, -1, 1, 1),
+            "EPSG:4326",
         )
 
 
@@ -615,6 +618,7 @@ def test_normalization_transforms_all_new_variables():
         issue,
         (3, 6),
         BoundingBox(-1, -1, 1, 1),
+        "EPSG:4326",
     )
 
     assert tuple(arrays) == variables
@@ -648,6 +652,7 @@ def test_precipitation_normalizes_negative_increments_through_tolerance(
         issue,
         (3, 6),
         BoundingBox(-1, -1, 1, 1),
+        "EPSG:4326",
     )
 
     assert arrays["precipitation"][:, 0, 0].values.tolist() == pytest.approx(expected)
@@ -665,6 +670,7 @@ def test_precipitation_rejects_negative_increment_below_tolerance():
             issue,
             (3, 6),
             BoundingBox(-1, -1, 1, 1),
+            "EPSG:4326",
         )
 
 
@@ -685,6 +691,7 @@ def test_solar_radiation_applies_negative_flux_tolerance(cumulative_joules, rais
                 issue,
                 (3, 6),
                 BoundingBox(-1, -1, 1, 1),
+                "EPSG:4326",
             )
     else:
         arrays = ecmwf_opendata._normalize_run(
@@ -693,6 +700,7 @@ def test_solar_radiation_applies_negative_flux_tolerance(cumulative_joules, rais
             issue,
             (3, 6),
             BoundingBox(-1, -1, 1, 1),
+            "EPSG:4326",
         )
         assert arrays["solar_radiation_downwards"][:, 0, 0].values.tolist() == [
             0.0,
@@ -712,6 +720,7 @@ def test_transformation_rejects_unsupported_provider_units():
             issue,
             (3,),
             BoundingBox(-1, -1, 1, 1),
+            "EPSG:4326",
         )
 
 
@@ -731,6 +740,7 @@ def test_real_cfgrib_fixture_decodes_and_normalizes(tmp_path):
             dt.datetime(2026, 12, 17),
             (3, 6),
             BoundingBox(-1, -1, 1, 1),
+            "EPSG:4326",
         )
 
     assert tuple(arrays) == (
