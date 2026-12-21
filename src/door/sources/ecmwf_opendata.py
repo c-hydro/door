@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import datetime as dt
-import logging
 import time
 from collections.abc import Iterable, Mapping, Sequence
-from contextlib import closing, contextmanager
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -40,11 +39,17 @@ from door.core import (
     TimeModel,
     TransportError,
 )
-from door.utils.forecast import (
+from door.utils.io import open_grib
+from door.utils.logging import silence_package_logging
+from door.utils.meteorology import (
     decumulate,
     lead_interval_hours,
     relative_humidity_from_dewpoint,
 )
+from door.utils.planning import ordered_dependencies
+from door.utils.spatial import encode_geographic_metadata
+
+__all__ = ["DecodeError", "ECMWFOpenDataSource"]
 
 _PRODUCT = "ifs-control"
 _MODEL = "ifs"
@@ -164,6 +169,9 @@ class ECMWFOpenDataSource(DataSource):
             DataValidationError: If decoded content is incomplete or malformed.
         """
         client = _make_client()
+        output_crs = self.capabilities.validate_request(
+            request
+        ).spatial.coordinate_reference_systems[0]
         try:
             for issue_time in _issue_times(request.time):
                 steps = _lead_hours(issue_time, request.options["max_lead_hours"])
@@ -227,6 +235,7 @@ class ECMWFOpenDataSource(DataSource):
                         issue_time,
                         steps,
                         request.bounds,
+                        output_crs,
                     )
                 provider_urls = _retrieval_urls(retrieval)
                 common_metadata = {
@@ -342,41 +351,9 @@ def _make_client():
     return client
 
 
-@contextmanager
 def _silence_ecmwf_logging():
-    """Temporarily suppress SDK records without changing unrelated loggers."""
-    package_name = "ecmwf.opendata"
-    package_logger = logging.getLogger(package_name)
-    loggers = [
-        package_logger,
-        *(
-            logger
-            for name, logger in logging.Logger.manager.loggerDict.items()
-            if name.startswith(f"{package_name}.") and isinstance(logger, logging.Logger)
-        ),
-    ]
-    states = {
-        logger: (
-            logger.level,
-            logger.disabled,
-            tuple(logger.handlers),
-            tuple(logger.filters),
-            logger.propagate,
-        )
-        for logger in loggers
-    }
-    package_logger.setLevel(logging.CRITICAL + 1)
-    for logger in loggers[1:]:
-        logger.disabled = True
-    try:
-        yield
-    finally:
-        for logger, state in states.items():
-            logger.setLevel(state[0])
-            logger.disabled = state[1]
-            logger.handlers[:] = state[2]
-            logger.filters[:] = state[3]
-            logger.propagate = state[4]
+    """Return the compatibility logging-suppression context."""
+    return silence_package_logging("ecmwf.opendata")
 
 
 def _close_client(client) -> None:
@@ -433,10 +410,9 @@ def _provider_request(
 
 def _provider_parameters(variables: Sequence[str]) -> tuple[str, ...]:
     """Return ordered provider dependencies without duplicates."""
-    return tuple(
-        dict.fromkeys(
-            parameter for variable in variables for parameter in _VARIABLES[variable].parameters
-        )
+    return ordered_dependencies(
+        variables,
+        lambda variable: _VARIABLES[variable].parameters,
     )
 
 
@@ -458,43 +434,8 @@ def _retrieve_issue(client, request: Mapping[str, Any], target: Path):
 
 
 def _open_grib(path: Path) -> xr.Dataset:
-    """Open and combine compatible groups from one staged GRIB."""
-    try:
-        import cfgrib
-
-        datasets = cfgrib.open_datasets(
-            path,
-            backend_kwargs={"indexpath": ""},
-        )
-    except ModuleNotFoundError:
-        raise
-    except Exception as error:
-        raise DecodeError(f"unable to decode ECMWF GRIB: {path.name}") from error
-
-    try:
-        decoded = xr.merge(
-            [
-                dataset.drop_vars(
-                    ["heightAboveGround", "surface"],
-                    errors="ignore",
-                )
-                for dataset in datasets
-            ],
-            compat="no_conflicts",
-            join="exact",
-            combine_attrs="drop_conflicts",
-        )
-    except Exception as error:
-        for dataset in datasets:
-            dataset.close()
-        raise DecodeError(f"unable to decode ECMWF GRIB: {path.name}") from error
-
-    def close() -> None:
-        for dataset in datasets:
-            dataset.close()
-
-    decoded.set_close(close)
-    return decoded
+    """Open one staged GRIB through the compatibility test seam."""
+    return open_grib(path, source_name="ECMWF")
 
 
 def _normalize_run(
@@ -503,6 +444,7 @@ def _normalize_run(
     issue_time: dt.datetime,
     steps: Sequence[int],
     bounds: BoundingBox,
+    output_crs: str,
 ) -> dict[str, xr.DataArray]:
     """Validate and detach every requested variable from a decoded run."""
     expected_times = tuple(issue_time + dt.timedelta(hours=step) for step in steps)
@@ -520,6 +462,7 @@ def _normalize_run(
             field,
             expected_times,
             bounds,
+            output_crs,
         )
     return {
         variable: _transform_variable(
@@ -527,6 +470,7 @@ def _normalize_run(
             _VARIABLES[variable],
             decoded,
             issue_time,
+            output_crs,
         )
         for variable in variables
     }
@@ -537,6 +481,7 @@ def _transform_variable(
     specification: _Variable,
     decoded: Mapping[str, xr.DataArray],
     issue_time: dt.datetime,
+    output_crs: str,
 ) -> xr.DataArray:
     """Build one public output from normalized decoded fields."""
     fields = [decoded[name] for name in specification.decoded_fields]
@@ -562,7 +507,7 @@ def _transform_variable(
         output.attrs["units"] = "m s-1"
     elif transformation == "precipitation":
         _require_units(fields[0], {"m"}, variable)
-        output = _validate_increments(decumulate(fields[0]), variable) * 1000.0
+        output = _validate_increments(decumulate(fields[0]) * 1000.0, variable)
         output.attrs["units"] = "mm"
     elif transformation == "radiation":
         _require_units(fields[0], {"J m**-2", "J m-2"}, variable)
@@ -571,13 +516,12 @@ def _transform_variable(
             coords={"time": fields[0].time},
             dims=("time",),
         )
-        output = _validate_increments(decumulate(fields[0]), variable) / intervals
+        output = _validate_increments(decumulate(fields[0]) / intervals, variable)
         output.attrs["units"] = "W m-2"
     else:  # pragma: no cover - specifications are module-owned constants
         raise RuntimeError(f"unknown ECMWF transformation: {transformation}")
     output = output.rename(variable)
-    output.attrs["crs"] = "EPSG:4326"
-    return output.load()
+    return encode_geographic_metadata(output.load(), output_crs)
 
 
 def _require_units(
@@ -611,6 +555,7 @@ def _normalize_array(
     variable: str,
     expected_times: Sequence[dt.datetime],
     bounds: BoundingBox,
+    output_crs: str,
 ) -> xr.DataArray:
     """Normalize one cfgrib field into the public array contract."""
     if "step" in array.dims and "time" in array.coords:
@@ -655,9 +600,10 @@ def _normalize_array(
     if array.sizes["lat"] == 0 or array.sizes["lon"] == 0:
         raise DataValidationError("ECMWF field does not overlap requested bounds")
     array = array.transpose("time", "lat", "lon").rename(variable)
-    array.attrs = dict(array.attrs)
-    array.attrs["crs"] = "EPSG:4326"
-    return array.where(array.notnull()).load()
+    return encode_geographic_metadata(
+        array.where(array.notnull()).load(),
+        output_crs,
+    )
 
 
 def _retrieval_urls(retrieval: object) -> tuple[str, ...]:

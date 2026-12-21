@@ -34,9 +34,6 @@ _SOURCE_SPECS = {
     "EDOGDO": _SourceSpec(
         "door.legacy_sources.edogdo.edogdo_downloader", "EDOGDODownloader", "raster"
     ),
-    "ERA5": _SourceSpec(
-        "door.legacy_sources.cds.era5_downloader", "ERA5Downloader", "cds"
-    ),
     "GLOFAS": _SourceSpec(
         "door.legacy_sources.cds.glofas_downloader", "GLOFASDownloader", "cds"
     ),

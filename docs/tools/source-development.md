@@ -206,6 +206,19 @@ still identify one concrete aggregation per contained variable so destination ma
 remains unambiguous. The core rejects a source output that inherits an unresolved
 multi-method request identity.
 
+## What CDS ERA5 establishes
+
+The CDS adapter separates provider identity from product identity: `CDS` is the
+canonical source, `ERA5` is a compatibility alias, and `era5` and `era5-land` are
+products backed by their respective CDS dataset identifiers. Authentication remains
+provider-native through `.cdsapirc` and starts only when a result is consumed.
+
+The source retrieves grouped hourly GRIB fields, normalizes accumulated interval labels,
+and derives complete hourly, daily, dekadal, or monthly outputs. Reusable GRIB opening,
+meteorological transformations, ordered dependency planning, and scoped SDK logging
+controls live in `door.utils`; provider dataset names, request structure, publication
+latency, and field mappings remain source-owned.
+
 ## What ECMWF Open Data establishes
 
 ECMWF Open Data is the first migrated forecast source. Request time selects issue

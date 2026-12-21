@@ -1,7 +1,7 @@
 {
     "TAGS":{
-        "source"   : "ERA5",
-        "product"  : "reanalysis-era5-single-levels",
+        "source"   : "CDS",
+        "product"  : "era5",
         "prod_name": "ERA5-T"
     },
     "DATASETS":{
@@ -11,16 +11,15 @@
             "filename" : "{prod_name}{agg_method}_sample_%Y%m%d.tif"
         }
     },
-    "DOOR_DOWNLOADER" :             {
-        "source"    : "ERA5",
+    "DOOR_DOWNLOADER" : {
+        "source"    : "CDS",
         "product"   : "{product}",
         "destination" : "{DATASETS.destination}",
         "bounds" : [8, 38.5, 10, 41.5],
-        "options" : {
-            "variables" : ["2m_temperature"],
-            "agg_method" : [["mean", "max", "min"]],
-            "ts_per_year" : 36,
-            "ts_per_year_agg" : 365
+        "temporal_frequency" : "d",
+        "variables" : ["temperature_2m"],
+        "aggregations" : {
+            "temperature_2m" : ["mean", "max", "min"]
         }
     }
 }

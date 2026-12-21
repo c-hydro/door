@@ -6,5 +6,8 @@
 - passare da forecast triorario ad orario con e.g. precipitazione /3 e altre variabili dipende dal caso (solar radiation da pensare nel dettaglio)
 - data mirrors for stability (AWS, etc)
 
+### CDS
+
+
 ## Architecture changes
 

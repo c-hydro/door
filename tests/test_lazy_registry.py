@@ -19,7 +19,6 @@ EXPECTED_SOURCES = (
     "DROPS2",
     "E-OBS",
     "EDOGDO",
-    "ERA5",
     "GLOFAS",
     "GRACE",
     "HSAF",
@@ -86,6 +85,31 @@ def test_import_door_keeps_ecmwf_adapter_and_optional_sdk_lazy():
     assert completed.stdout.strip() == "False False"
 
 
+def test_import_door_keeps_cds_adapter_and_optional_sdk_lazy():
+    repository = Path(__file__).resolve().parents[1]
+    environment = os.environ.copy()
+    environment["PYTHONPATH"] = str(repository / "src")
+    command = [
+        sys.executable,
+        "-c",
+        (
+            "import sys; import door; "
+            "print('door.sources.cds' in sys.modules, 'cdsapi' in sys.modules)"
+        ),
+    ]
+
+    completed = subprocess.run(
+        command,
+        cwd=repository,
+        env=environment,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert completed.stdout.strip() == "False False"
+
+
 def test_registry_preserves_all_legacy_source_keys():
     assert available_sources() == EXPECTED_SOURCES
 
@@ -118,6 +142,7 @@ def test_package_source_discovery_includes_migrated_and_legacy_sources():
     assert set(door.available_sources()) == {
         "CHIRPS",
         "JRA",
+        "CDS",
         "ecmwf-opendata",
         *EXPECTED_SOURCES,
     }
@@ -136,7 +161,7 @@ def test_missing_source_dependency_has_actionable_extra(monkeypatch):
     monkeypatch.setattr(registry, "import_module", missing_dependency)
 
     with pytest.raises(ModuleNotFoundError, match=r"pip install cima-door\[cds\]"):
-        registry.load_source("ERA5")
+        registry.load_source("GLOFAS")
 
 
 @pytest.mark.parametrize("source", ["", "not-a-source"])

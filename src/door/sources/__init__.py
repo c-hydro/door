@@ -19,6 +19,12 @@ def _load_ecmwf_opendata():
     return ECMWFOpenDataSource
 
 
+def _load_cds():
+    from .cds import CDSDataSource
+
+    return CDSDataSource
+
+
 def register_builtin_sources() -> None:
     """Register built-in migrated sources without importing provider modules."""
     available = data_source_registry.available_sources()
@@ -36,4 +42,10 @@ def register_builtin_sources() -> None:
         data_source_registry.register(
             "ecmwf-opendata",
             _load_ecmwf_opendata,
+        )
+    if "CDS" not in available:
+        data_source_registry.register(
+            "CDS",
+            _load_cds,
+            aliases=("ERA5",),
         )
