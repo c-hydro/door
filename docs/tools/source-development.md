@@ -305,6 +305,13 @@ real API should remain simple.
 
 ## Required tests and support status
 
+Creating a source or changing its request, availability, retrieval, decoding,
+normalization, identity, facade, or persistence behavior requires adding or updating
+both complete-path layers below. This applies to every migrated source, including
+`experimental` sources; it is not deferred until promotion to `stable`.
+
+### Offline workflow and complete-path tests
+
 Ordinary pull-request CI must remain provider-independent. It should cover:
 
 - capabilities and invalid selections;
@@ -319,13 +326,23 @@ Ordinary pull-request CI must remain provider-independent. It should cover:
 - execution of the documented d3tools workflow example through persistence with only
   external provider access mocked.
 
-Every stable migrated source must be listed in
-`tests/end_to_end/test_stable_source_gate.py` and have a passing end-to-end test. The
-normal CI suite runs that test. Marking capabilities `STABLE` before adding the entry
-causes the gate to fail.
+Put complete offline workflow coverage under `tests/workflows`. Monitoring sources that
+support persistence must load the maintained JSON example and verify the saved output.
+A source without persistence support must test its complete supported public facade and
+result-consumption path instead. Every migrated source must be listed in
+`tests/workflows/test_migrated_source_coverage.py`; registering a source before both
+test layers exist causes ordinary CI to fail.
+
+### Live health and genuine end-to-end tests
 
 Real-provider checks belong under `tests/live` and must be opt-in. Their scope is
-deliberately narrower than offline source tests:
+split deliberately:
+
+- health tests narrowly detect current provider availability, paths, credentials, and
+  external formats; and
+- genuine end-to-end tests prove the complete supported public path against real data.
+
+Health tests should:
 
 - discover current availability for every product, variable, qualifier, publication
   stream, or distinct provider asset/format family used by the downloader;
@@ -335,17 +352,29 @@ deliberately narrower than offline source tests:
 - retrieve only the minimum data or metadata needed to detect provider path, catalogue,
   authentication, and format changes.
 
-Do not use live tests for transformation, aggregation, spatial selection, nodata and
-scaling, missing-data policy, retry behavior, events, resource cleanup, item identity,
-or persistence. Cover those contracts in ordinary CI with mocked transports and small
-synthetic or recorded fixtures. Do not treat historical provider assets as permanent
-regression fixtures when an equivalent offline fixture can establish the behavior.
+For a monitoring source with persistence, the genuine end-to-end test must load the
+maintained JSON example, resolve the configured request, call
+`get_last_published_ts()`, retrieve the real latest timestep, persist it through
+d3tools, and validate the saved files structurally. It may replace only the destination
+root with a temporary directory. Validate expected files, variables or aggregations,
+CRS, dimensions, non-empty content, and finite values; do not assert exact live values.
+
+A source without persistence support must enter through its public facade, call
+`get_last_published_ts()`, retrieve real data, and validate result identity and payload
+structure through its complete supported consumption path.
+
+Keep transformations, selection edge cases, absence, retries, events, and cleanup in
+ordinary CI with mocked transports and small synthetic or recorded fixtures. Live
+end-to-end coverage complements that deterministic evidence; it does not replace it.
+Do not treat historical provider assets as permanent regression fixtures when current
+availability discovery can select a minimal retrieval.
 
 `.github/workflows/source-health.yml` runs provider health checks every Monday and
-Thursday and supports manual dispatch. CHIRPS checks each provider stream and asset
-family it consumes. JRA discovers and opens the newest monthly precipitation and
-temperature assets. A failure fails the relevant job and creates or updates its
-source-specific issue. A live failure is an investigation signal; it must not
+Thursday and supports manual dispatch. Anonymous sources run separately named health
+and end-to-end steps. CDS is manual and credential-gated until the repository has a
+`CDSAPI_RC` Actions secret containing the complete provider-native `.cdsapirc` content.
+A failure records which layer failed, fails the relevant job, and creates or updates
+its source-specific issue. A live failure is an investigation signal; it must not
 automatically retire or downgrade the source.
 
 Before changing a source to `stable`, also provide the ownership, source documentation,
@@ -368,4 +397,8 @@ Run live checks explicitly; they contact external systems:
 DOOR_LIVE_SOURCE_TESTS=1 \
   /home/luca/Documents/CIMA_code/workspace_env/.venv/bin/python \
   -m pytest tests/live/test_chirps_health.py -q
+
+DOOR_LIVE_SOURCE_TESTS=1 \
+  /home/luca/Documents/CIMA_code/workspace_env/.venv/bin/python \
+  -m pytest tests/live/test_chirps_end_to_end.py -q
 ```

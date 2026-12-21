@@ -1,7 +1,7 @@
 # DOOR source migration status
 
 This is the current human-readable inventory of built-in DOOR sources. It records
-implementation state, declared support status, dependency extra, and live-health
+implementation state, declared support status, dependency extra, and live
 coverage. The runtime registries and source capabilities remain executable truth; this
 file must be updated in the same change that moves a source between registries or
 changes its declared status.
@@ -21,12 +21,12 @@ Being discoverable through `door.available_sources()` is not a stability claim.
 
 ## Migrated sources
 
-| Source | Contract status | Time model | Extra | Live health | Primary evidence |
+| Source | Contract status | Time model | Extra | Live coverage | Primary evidence |
 | --- | --- | --- | --- | --- | --- |
-| CHIRPS | Experimental | Monitoring | `raster` | Scheduled | `src/door/sources/chirps.py`, `tests/sources/test_chirps_*`, `tests/live/test_chirps_health.py` |
-| JRA | Experimental | Monitoring | `netcdf` | Scheduled | `src/door/sources/jra.py`, `tests/sources/test_jra_*`, `tests/live/test_jra_health.py` |
-| ECMWF Open Data | Experimental | Forecast | `forecast-grib` | Scheduled | `src/door/sources/ecmwf_opendata.py`, `tests/sources/test_ecmwf_opendata*`, `tests/live/test_ecmwf_opendata_health.py` |
-| CDS (ERA5) | Experimental | Monitoring | `cds` | Opt-in/manual | `src/door/sources/cds.py`, `tests/sources/test_cds_*`, `tests/live/test_cds_health.py` |
+| CHIRPS | Experimental | Monitoring | `raster` | Scheduled health + end-to-end | `src/door/sources/chirps.py`, `tests/workflows/test_chirps_workflow.py`, `tests/live/test_chirps_*` |
+| JRA | Experimental | Monitoring | `netcdf` | Scheduled health + end-to-end | `src/door/sources/jra.py`, `tests/workflows/test_jra_workflow.py`, `tests/live/test_jra_*` |
+| ECMWF Open Data | Experimental | Forecast | `forecast-grib` | Scheduled health + direct-fetch end-to-end | `src/door/sources/ecmwf_opendata.py`, `tests/workflows/test_ecmwf_opendata_direct.py`, `tests/live/test_ecmwf_opendata_*` |
+| CDS (ERA5) | Experimental | Monitoring | `cds` | Credentialed manual health + end-to-end | `src/door/sources/cds.py`, `tests/workflows/test_cds_era5_workflow.py`, `tests/live/test_cds_*` |
 
 No migrated source is stable. Ownership and the complete stable-source acceptance
 decision have not been recorded in a machine-readable source registry.
@@ -70,7 +70,8 @@ For the next source migration:
 1. establish provider facts and acceptance criteria before implementation;
 2. use `src/door/sources/_new_source_template.py` and the `migrate-door-source` skill;
 3. keep provider behavior on one shared Python path for direct and workflow callers;
-4. add offline behavioral and decode coverage before live health coverage;
+4. add offline behavioral and complete-path coverage, narrow live health coverage, and
+   genuine live end-to-end coverage before calling the source migrated;
 5. update this file, registration, optional extras, documentation, ownership, and health
    policy together; and
 6. remove the source key from the legacy registry only when the migrated path passes its

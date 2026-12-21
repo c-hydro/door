@@ -54,6 +54,12 @@
 - Live tests check provider availability and external format with minimal retrieval.
   Test transformations, selection, absence, retries, identity, cleanup, and persistence
   offline with mocks and small fixtures.
+- Creating a source or changing its request, availability, retrieval, decoding,
+  normalization, identity, facade, or persistence behavior requires adding or updating
+  both its offline complete-path test under `tests/workflows` and its genuine live
+  end-to-end test under `tests/live`. Monitoring sources with persistence must exercise
+  maintained JSON through real retrieval and saved output; sources without persistence
+  must exercise their complete supported public path.
 
 ## Python environment and verification
 

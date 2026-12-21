@@ -77,8 +77,9 @@ Cover these independently reviewable seams:
 3. live availability discovery;
 4. lazy registration and explicit configuration translation;
 5. capability, planning, transport, fixture-decode, lifecycle, failure, facade,
-   persistence, and workflow tests as applicable;
-6. narrowly scoped live availability and external-format health coverage;
+   persistence, and offline complete-path workflow tests as applicable;
+6. narrowly scoped live availability and external-format health coverage plus a
+   genuine live end-to-end test of the complete supported public path;
 7. optional dependencies, documentation, ownership, examples, and `MIGRATION.md`; and
 8. removal of the source key from the legacy registry only after the new release gate
    passes.
@@ -117,7 +118,10 @@ Before calling the source migrated, verify as applicable:
 - mocked provider contracts and small synthetic or recorded decode fixtures;
 - direct source, public facade, offline d3tools workflow, and compatibility paths;
 - availability discovery for every selectable provider stream;
-- a live test limited to current availability and external format when required;
+- a narrow live health test for current availability and external format;
+- a genuine live end-to-end test that starts from maintained JSON and verifies saved
+  output, or exercises the complete supported public path when persistence is not
+  supported;
 - minimal package import without loading provider modules; and
 - synchronized registration, legacy removal, extras, documentation, examples,
   ownership policy, health workflow, and `MIGRATION.md`.

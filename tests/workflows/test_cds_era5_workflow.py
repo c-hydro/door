@@ -1,43 +1,16 @@
-"""End-to-end coverage for CDS ERA5 retrieval and GeoTIFF persistence."""
+"""Offline workflow-to-persistence coverage for CDS ERA5."""
 
 import datetime as dt
 import json
-import logging
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
-import pytest
 import rioxarray
 import xarray as xr
 from d3tools import WorkflowDefinition
 
 from door.sources import cds
-
-
-@pytest.fixture(autouse=True)
-def _restore_logging_configuration():
-    root_state = (list(logging.root.handlers), logging.root.level)
-    logger_states = {
-        name: (list(logger.handlers), logger.level, logger.propagate, logger.disabled)
-        for name, logger in logging.root.manager.loggerDict.items()
-        if isinstance(logger, logging.Logger)
-    }
-    yield
-    logging.root.handlers = root_state[0]
-    logging.root.setLevel(root_state[1])
-    for name, logger in logging.root.manager.loggerDict.items():
-        if isinstance(logger, logging.Logger) and name not in logger_states:
-            logger.handlers = []
-            logger.setLevel(logging.NOTSET)
-            logger.propagate = True
-            logger.disabled = False
-    for name, state in logger_states.items():
-        logger = logging.getLogger(name)
-        logger.handlers = state[0]
-        logger.setLevel(state[1])
-        logger.propagate = state[2]
-        logger.disabled = state[3]
 
 
 def test_era5_example_persists_each_daily_temperature_aggregation(
@@ -101,4 +74,3 @@ def test_era5_example_persists_each_daily_temperature_aggregation(
             assert written.rio.crs.to_epsg() == 4326
             assert written.dims == ("band", "y", "x")
             np.testing.assert_allclose(written.values, value)
-

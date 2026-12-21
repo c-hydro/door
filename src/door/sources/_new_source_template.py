@@ -9,6 +9,13 @@ Only :meth:`_fetch_data` is required by the base class. A source must also imple
 :meth:`get_last_published_ts` before it can be marked stable, because workflows use
 live availability discovery. Override the other optional hooks shown at the end only
 when the provider needs them.
+
+Every new source, and every behavioral change to an existing source, must add or update
+two complete-path tests: an offline provider-mocked test under ``tests/workflows`` and
+an opt-in genuine provider test under ``tests/live``. For monitoring sources with
+persistence, the live test starts from maintained JSON, discovers current availability,
+retrieves real data, and verifies the saved artifact. A source that does not support
+persistence must test its complete supported public path instead.
 """
 
 from __future__ import annotations

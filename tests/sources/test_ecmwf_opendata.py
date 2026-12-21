@@ -345,6 +345,68 @@ def test_fetch_is_lazy_groups_each_issue_and_yields_per_variable(monkeypatch):
     assert event.scope["elapsed_seconds"] >= 0
 
 
+def test_normalize_array_removes_singleton_issue_dimension_before_renaming_step():
+    issue_time = dt.datetime(2026, 12, 17)
+    steps = (3, 6)
+    valid_times = np.array(
+        [[issue_time + dt.timedelta(hours=step) for step in steps]],
+        dtype="datetime64[ns]",
+    )
+    array = xr.DataArray(
+        np.ones((1, 2, 3, 3)),
+        dims=("time", "step", "latitude", "longitude"),
+        coords={
+            "time": [issue_time],
+            "step": np.array(steps, dtype="timedelta64[h]"),
+            "latitude": [41.5, 40.0, 38.5],
+            "longitude": [8.0, 9.0, 10.0],
+            "valid_time": (("time", "step"), valid_times),
+        },
+        attrs={"units": "K"},
+    )
+
+    normalized = ecmwf_opendata._normalize_array(
+        array,
+        "t2m",
+        tuple(issue_time + dt.timedelta(hours=step) for step in steps),
+        BoundingBox(8.0, 38.5, 10.0, 41.5),
+        "EPSG:4326",
+    )
+
+    assert normalized.dims == ("time", "lat", "lon")
+    assert normalized.sizes == {"time": 2, "lat": 3, "lon": 3}
+    assert normalized.rio.crs.to_epsg() == 4326
+
+
+def test_normalize_array_promotes_single_lead_cfgrib_coordinates():
+    issue_time = dt.datetime(2026, 12, 17)
+    valid_time = issue_time + dt.timedelta(hours=3)
+    array = xr.DataArray(
+        np.ones((3, 3)),
+        dims=("latitude", "longitude"),
+        coords={
+            "time": issue_time,
+            "step": np.timedelta64(3, "h"),
+            "latitude": [41.5, 40.0, 38.5],
+            "longitude": [8.0, 9.0, 10.0],
+            "valid_time": np.datetime64(valid_time),
+        },
+        attrs={"units": "K"},
+    )
+
+    normalized = ecmwf_opendata._normalize_array(
+        array,
+        "t2m",
+        (valid_time,),
+        BoundingBox(8.0, 38.5, 10.0, 41.5),
+        "EPSG:4326",
+    )
+
+    assert normalized.dims == ("time", "lat", "lon")
+    assert normalized.sizes == {"time": 1, "lat": 3, "lon": 3}
+    assert normalized.rio.crs.to_epsg() == 4326
+
+
 def test_dataset_representation_yields_one_ordered_dataset_per_issue(monkeypatch):
     class Client:
         session = SimpleNamespace(close=lambda: None)

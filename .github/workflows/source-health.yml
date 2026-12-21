@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: "17 6 * * 1,4"
   workflow_dispatch:
+    inputs:
+      run_cds:
+        description: Run credentialed CDS health and end-to-end checks
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -15,9 +21,9 @@ concurrency:
 
 jobs:
   chirps:
-    name: CHIRPS live health
+    name: CHIRPS live health and end-to-end
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v7
@@ -32,8 +38,14 @@ jobs:
         env:
           DOOR_LIVE_SOURCE_TESTS: "1"
         run: python -m pytest tests/live/test_chirps_health.py -q
+      - name: Run JSON-to-provider-to-persistence end-to-end check
+        id: end_to_end
+        continue-on-error: true
+        env:
+          DOOR_LIVE_SOURCE_TESTS: "1"
+        run: python -m pytest tests/live/test_chirps_end_to_end.py -q
       - name: Create or update the CHIRPS health issue
-        if: steps.health.outcome == 'failure'
+        if: steps.health.outcome == 'failure' || steps.end_to_end.outcome == 'failure'
         uses: actions/github-script@v8
         with:
           script: |
@@ -48,6 +60,9 @@ jobs:
             const body = [
               `The scheduled CHIRPS live check failed on ${new Date().toISOString()}.`,
               "",
+              `Provider health: ${process.env.HEALTH_OUTCOME}.`,
+              `End-to-end workflow: ${process.env.END_TO_END_OUTCOME}.`,
+              "",
               `Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
               "",
               "This can indicate provider downtime or a provider format/path change. Investigate before changing source status.",
@@ -67,14 +82,17 @@ jobs:
                 body,
               });
             }
-      - name: Fail the workflow when CHIRPS is unhealthy
-        if: steps.health.outcome == 'failure'
+        env:
+          HEALTH_OUTCOME: ${{ steps.health.outcome }}
+          END_TO_END_OUTCOME: ${{ steps.end_to_end.outcome }}
+      - name: Fail the workflow when a CHIRPS live check fails
+        if: steps.health.outcome == 'failure' || steps.end_to_end.outcome == 'failure'
         run: exit 1
 
   jra:
-    name: JRA live health
+    name: JRA live health and end-to-end
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v7
@@ -89,8 +107,14 @@ jobs:
         env:
           DOOR_LIVE_SOURCE_TESTS: "1"
         run: python -m pytest tests/live/test_jra_health.py -q
+      - name: Run JSON-to-provider-to-persistence end-to-end check
+        id: end_to_end
+        continue-on-error: true
+        env:
+          DOOR_LIVE_SOURCE_TESTS: "1"
+        run: python -m pytest tests/live/test_jra_end_to_end.py -q
       - name: Create or update the JRA health issue
-        if: steps.health.outcome == 'failure'
+        if: steps.health.outcome == 'failure' || steps.end_to_end.outcome == 'failure'
         uses: actions/github-script@v8
         with:
           script: |
@@ -105,6 +129,9 @@ jobs:
             const body = [
               `The scheduled JRA live check failed on ${new Date().toISOString()}.`,
               "",
+              `Provider health: ${process.env.HEALTH_OUTCOME}.`,
+              `End-to-end workflow: ${process.env.END_TO_END_OUTCOME}.`,
+              "",
               `Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
               "",
               "This can indicate provider downtime or a provider format/path change. Investigate before changing source status.",
@@ -124,14 +151,17 @@ jobs:
                 body,
               });
             }
-      - name: Fail the workflow when JRA is unhealthy
-        if: steps.health.outcome == 'failure'
+        env:
+          HEALTH_OUTCOME: ${{ steps.health.outcome }}
+          END_TO_END_OUTCOME: ${{ steps.end_to_end.outcome }}
+      - name: Fail the workflow when a JRA live check fails
+        if: steps.health.outcome == 'failure' || steps.end_to_end.outcome == 'failure'
         run: exit 1
 
   ecmwf-opendata:
-    name: ECMWF Open Data live health
+    name: ECMWF Open Data live health and end-to-end
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v7
@@ -146,8 +176,14 @@ jobs:
         env:
           DOOR_LIVE_SOURCE_TESTS: "1"
         run: python -m pytest tests/live/test_ecmwf_opendata_health.py -q
+      - name: Run facade-to-provider direct-fetch end-to-end check
+        id: end_to_end
+        continue-on-error: true
+        env:
+          DOOR_LIVE_SOURCE_TESTS: "1"
+        run: python -m pytest tests/live/test_ecmwf_opendata_end_to_end.py -q
       - name: Create or update the ECMWF Open Data health issue
-        if: steps.health.outcome == 'failure'
+        if: steps.health.outcome == 'failure' || steps.end_to_end.outcome == 'failure'
         uses: actions/github-script@v8
         with:
           script: |
@@ -161,6 +197,9 @@ jobs:
             const existing = issues.find(issue => issue.title === title);
             const body = [
               `The scheduled ECMWF Open Data live check failed on ${new Date().toISOString()}.`,
+              "",
+              `Provider health: ${process.env.HEALTH_OUTCOME}.`,
+              `End-to-end facade: ${process.env.END_TO_END_OUTCOME}.`,
               "",
               `Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
               "",
@@ -181,6 +220,86 @@ jobs:
                 body,
               });
             }
-      - name: Fail the workflow when ECMWF Open Data is unhealthy
-        if: steps.health.outcome == 'failure'
+        env:
+          HEALTH_OUTCOME: ${{ steps.health.outcome }}
+          END_TO_END_OUTCOME: ${{ steps.end_to_end.outcome }}
+      - name: Fail the workflow when an ECMWF Open Data live check fails
+        if: steps.health.outcome == 'failure' || steps.end_to_end.outcome == 'failure'
+        run: exit 1
+
+  cds:
+    name: CDS live health and end-to-end
+    if: github.event_name == 'workflow_dispatch' && inputs.run_cds
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install CDS and test dependencies
+        run: python -m pip install ".[test,cds]"
+      - name: Configure provider-native CDS credentials
+        env:
+          CDSAPI_RC: ${{ secrets.CDSAPI_RC }}
+        run: |
+          test -n "$CDSAPI_RC" || { echo "CDSAPI_RC is not configured"; exit 1; }
+          printf '%s\n' "$CDSAPI_RC" > "$HOME/.cdsapirc"
+          chmod 600 "$HOME/.cdsapirc"
+      - name: Check catalogue availability and external GRIB contract
+        id: health
+        continue-on-error: true
+        env:
+          DOOR_LIVE_SOURCE_TESTS: "1"
+        run: python -m pytest tests/live/test_cds_health.py -q
+      - name: Run JSON-to-provider-to-persistence end-to-end check
+        id: end_to_end
+        continue-on-error: true
+        env:
+          DOOR_LIVE_SOURCE_TESTS: "1"
+        run: python -m pytest tests/live/test_cds_end_to_end.py -q
+      - name: Create or update the CDS health issue
+        if: steps.health.outcome == 'failure' || steps.end_to_end.outcome == 'failure'
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const title = "CDS source health check failed";
+            const {data: issues} = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: "open",
+              per_page: 100,
+            });
+            const existing = issues.find(issue => issue.title === title);
+            const body = [
+              `The manually requested CDS live check failed on ${new Date().toISOString()}.`,
+              "",
+              `Provider health: ${process.env.HEALTH_OUTCOME}.`,
+              `End-to-end workflow: ${process.env.END_TO_END_OUTCOME}.`,
+              "",
+              `Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              "",
+              "This can indicate credentials, provider availability, or a provider format/catalogue change.",
+            ].join("\n");
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                body,
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+              });
+            }
+        env:
+          HEALTH_OUTCOME: ${{ steps.health.outcome }}
+          END_TO_END_OUTCOME: ${{ steps.end_to_end.outcome }}
+      - name: Fail the workflow when a CDS live check fails
+        if: steps.health.outcome == 'failure' || steps.end_to_end.outcome == 'failure'
         run: exit 1

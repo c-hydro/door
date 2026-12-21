@@ -558,7 +558,15 @@ def _normalize_array(
     output_crs: str,
 ) -> xr.DataArray:
     """Normalize one cfgrib field into the public array contract."""
-    if "step" in array.dims and "time" in array.coords:
+    if "step" in array.coords and "step" not in array.dims:
+        array = array.expand_dims("step")
+    if "step" in array.dims and "time" in array.dims:
+        if array.sizes["time"] != 1:
+            raise DataValidationError(
+                "ECMWF field contains more than one issue-time coordinate"
+            )
+        array = array.isel(time=0, drop=True)
+    elif "step" in array.dims and "time" in array.coords:
         array = array.drop_vars("time")
     rename = {
         name: canonical
@@ -580,7 +588,8 @@ def _normalize_array(
     decoded_times = array.coords.get("valid_time")
     if decoded_times is not None:
         actual = tuple(
-            value.astype("datetime64[us]").astype(dt.datetime) for value in decoded_times.values
+            value.astype("datetime64[us]").astype(dt.datetime)
+            for value in np.atleast_1d(decoded_times.values)
         )
         if actual != tuple(expected_times):
             raise DataValidationError("ECMWF valid times do not match requested leads")
