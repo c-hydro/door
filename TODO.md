@@ -7,7 +7,7 @@
 - data mirrors for stability (AWS, etc)
 
 ### CDS
-- fix get_last_ts() ideally by looking up the actual last available date, or at least by fixing the transformation from date to timestep
+
 
 ## Architecture changes
 

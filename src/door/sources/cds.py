@@ -37,6 +37,7 @@ from door.core import (
     TimeModel,
     TransportError,
 )
+from door.utils import HTTPTransport
 from door.utils.io import open_grib
 from door.utils.logging import silence_package_logging
 from door.utils.meteorology import relative_humidity_from_dewpoint
@@ -50,8 +51,6 @@ _DATASETS = {
     _ERA5_LAND: "reanalysis-era5-land",
 }
 _RESOLUTIONS = {_ERA5: 0.25, _ERA5_LAND: 0.1}
-_PUBLICATION_LAG_DAYS = 6
-
 _API_URL = {
     _ERA5: "https://cds.climate.copernicus.eu/api",
     _ERA5_LAND: "https://cds.climate.copernicus.eu/api",
@@ -103,6 +102,36 @@ _DEFAULT_AGGREGATIONS = {
     variable: ("sum" if variable == "precipitation" else "mean")
     for variable in _VARIABLES
 }
+
+
+def _latest_catalogue_date(product: str) -> dt.date:
+    """Return the latest fully available UTC calendar date for one product."""
+    dataset = _DATASETS[product]
+    url = f"{_API_URL[product]}/catalogue/v1/collections/{dataset}"
+    with HTTPTransport() as transport:
+        response = transport.request("GET", url)
+        try:
+            try:
+                payload = response.json()
+            except ValueError as error:
+                raise DataValidationError(
+                    f"CDS catalogue did not return valid JSON: {url}"
+                ) from error
+        finally:
+            response.close()
+
+    try:
+        upper = payload["extent"]["temporal"]["interval"][0][1]
+        if not isinstance(upper, str):
+            raise TypeError("temporal upper bound is not a string")
+        timestamp = dt.datetime.fromisoformat(upper)
+        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+            raise ValueError("temporal upper bound has no UTC offset")
+    except (IndexError, KeyError, TypeError, ValueError) as error:
+        raise DataValidationError(
+            f"CDS catalogue contains no valid temporal extent: {url}"
+        ) from error
+    return timestamp.astimezone(dt.UTC).date()
 
 
 def _product(name: str, *, default: bool = False) -> ProductCapabilities:
@@ -282,24 +311,31 @@ class CDSDataSource(DataSource):
             _close_client(client)
 
     def get_last_published_ts(self, request: DownloadRequest) -> TimeStep:
-        """Return the conservative newest complete timestep for an ERA5 product.
+        """Discover the newest complete output timestep for an ERA5 product.
 
-        CDS publishes ERA5-family data daily with a short latency. The compatibility
-        policy retains a six-day delay and aligns that date to the requested output
-        frequency.
+        The CDS catalogue publishes a product-specific temporal upper bound as a UTC
+        calendar date. The result is the latest requested period completed by that
+        date, so aggregate periods containing only partial data are excluded.
 
         Args:
             request: Resolved ERA5 or ERA5-Land request.
 
         Returns:
-            Latest conservative complete output timestep.
+            Latest complete hourly, daily, dekadal, or monthly timestep.
+
+        Raises:
+            TransportError: If the CDS catalogue cannot be retrieved.
+            DataValidationError: If its temporal extent is absent or invalid.
         """
         request = self.resolve_request(request)
-        available = dt.datetime.now(dt.UTC).replace(tzinfo=None) - dt.timedelta(
-            days=_PUBLICATION_LAG_DAYS
+        available_date = _latest_catalogue_date(request.product)
+        completion_boundary = dt.datetime.combine(
+            available_date + dt.timedelta(days=1), dt.time()
         )
         timestep_types = {"h": Hour, "d": Day, "t": Dekad, "m": Month}
-        return timestep_types[request.temporal_frequency].from_date(available)
+        return timestep_types[request.temporal_frequency].from_date(
+            completion_boundary
+        ) - 1
 
 
 def translate_legacy_configuration(
