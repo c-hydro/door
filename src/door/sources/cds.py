@@ -51,6 +51,10 @@ _DATASETS = {
 _RESOLUTIONS = {_ERA5: 0.25, _ERA5_LAND: 0.1}
 _PUBLICATION_LAG_DAYS = 6
 
+_API_URL = {
+    _ERA5: "https://cds.climate.copernicus.eu/api",
+    _ERA5_LAND: "https://cds.climate.copernicus.eu/api",
+}
 
 @dataclass(frozen=True, slots=True)
 class _Variable:
@@ -198,7 +202,7 @@ class CDSDataSource(DataSource):
         context: DownloadContext,
     ) -> Iterable[tuple[xr.DataArray, Mapping[str, Any]]]:
         """Retrieve each calendar-month unit once and yield concrete aggregates."""
-        client = _make_client()
+        client = _make_client(request.product)
         try:
             for month, timesteps in _group_timesteps_by_month(request.timesteps):
                 provider_requests = _provider_requests(request, month, timesteps)
@@ -375,7 +379,7 @@ def _set_compatible_value(
     configuration[name] = legacy_value
 
 
-def _make_client():
+def _make_client(product: str):
     """Construct the optional CDS client with provider-native credentials."""
     with silence_package_logging("cdsapi"):
         try:
@@ -385,7 +389,7 @@ def _make_client():
                 "CDS support requires 'pip install cima-door[cds]'",
                 name=error.name,
             ) from error
-        return cdsapi.Client(quiet=True, debug=False)
+        return cdsapi.Client(url = _API_URL[product], quiet=True, debug=False)
 
 
 def _close_client(client: object) -> None:

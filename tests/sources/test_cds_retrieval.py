@@ -93,7 +93,11 @@ def test_monthly_accumulation_boundary_is_a_separate_exact_request():
 def test_fetch_is_lazy_uses_native_hour_and_closes_client(monkeypatch):
     operations = []
     client = SimpleNamespace(session=SimpleNamespace(close=lambda: operations.append("close")))
-    monkeypatch.setattr(cds, "_make_client", lambda: operations.append("client") or client)
+    monkeypatch.setattr(
+        cds,
+        "_make_client",
+        lambda product: operations.append(("client", product)) or client,
+    )
 
     def retrieve(_client, dataset, request, target):
         operations.append((dataset, request, target.name))
@@ -122,7 +126,7 @@ def test_fetch_is_lazy_uses_native_hour_and_closes_client(monkeypatch):
         values = [float(item.payload.mean()) for item in items]
         units = [item.payload.attrs["units"] for item in items]
 
-    assert operations[0] == "client"
+    assert operations[0] == ("client", "era5")
     assert operations[1][0] == "reanalysis-era5-single-levels"
     assert operations[-1] == "close"
     assert [item.identity.variables for item in items] == [
@@ -222,7 +226,10 @@ def test_incomplete_period_emits_absence_instead_of_partial_output(tmp_path):
     assert events[0].reason is AbsenceReason.NOT_PUBLISHED
 
 
-def test_client_uses_provider_native_cdsapirc_lookup(monkeypatch):
+@pytest.mark.parametrize("product", ["era5", "era5-land"])
+def test_client_uses_product_api_url_and_provider_native_credentials(
+    monkeypatch, product
+):
     calls = []
 
     class Client:
@@ -231,6 +238,12 @@ def test_client_uses_provider_native_cdsapirc_lookup(monkeypatch):
 
     monkeypatch.setattr("cdsapi.Client", Client)
 
-    cds._make_client()
+    cds._make_client(product)
 
-    assert calls == [{"quiet": True, "debug": False}]
+    assert calls == [
+        {
+            "url": "https://cds.climate.copernicus.eu/api",
+            "quiet": True,
+            "debug": False,
+        }
+    ]
