@@ -8,6 +8,7 @@ import xarray as xr
 from d3tools.timestepping import TimeRange
 
 from door import DOORDownloader
+from door.core import AssetNotPublished
 from door.sources import ecmwf_opendata
 
 
@@ -76,15 +77,28 @@ def test_documented_facade_request_retrieves_one_normalized_forecast_run(
             "solar_radiation_downwards",
         ],
         "bounds": [8.0, 38.5, 10.0, 41.5],
-        "options": {"max_lead_hours": 6},
+        "options": {"max_lead_hours": 6, "providers": ["google", "aws"]},
         "resolution": 0.1,
         "representation": "dataset",
     }
     issue_time = dt.datetime(2026, 12, 17)
-    client = SimpleNamespace(session=SimpleNamespace(close=lambda: None))
-    monkeypatch.setattr(ecmwf_opendata, "_make_client", lambda: client)
+    attempts = []
+    closed = []
 
-    def retrieve(_client, _provider_request, target):
+    def make_client(provider):
+        return SimpleNamespace(
+            provider=provider,
+            session=SimpleNamespace(close=lambda: closed.append(provider)),
+        )
+
+    monkeypatch.setattr(ecmwf_opendata, "_make_client", make_client)
+
+    def retrieve(client, _provider_request, target):
+        attempts.append(client.provider)
+        if client.provider == "google":
+            target.write_bytes(b"partial")
+            raise AssetNotPublished("missing")
+        assert not target.exists()
         target.write_bytes(b"GRIB")
         return SimpleNamespace(urls=("https://data.example/run.grib2",), size=4)
 
@@ -126,6 +140,10 @@ def test_documented_facade_request_retrieves_one_normalized_forecast_run(
     )
     assert item.identity.lead_time == dt.timedelta(hours=3)
     assert item.identity.resolution == 0.1
+    assert item.metadata["provider"] == "aws"
+    assert attempts == ["google", "aws"]
+    assert closed == ["aws", "google"]
+    assert result.events[-1].scope["provider"] == "aws"
     assert payload_variables == item.identity.variables
     assert all(dims == ("time", "lat", "lon") for dims in payload_dimensions)
     assert all(crs == 4326 for crs in payload_crs)

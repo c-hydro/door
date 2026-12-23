@@ -3,10 +3,12 @@
 import datetime as dt
 import logging
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
+import requests
 import xarray as xr
 from d3tools.spatial import BoundingBox
 from d3tools.timestepping import Hour, TimeRange
@@ -18,12 +20,14 @@ from door.core import (
     CredentialMechanism,
     DataRepresentation,
     DataValidationError,
+    DecodeError,
     DownloadRequest,
     ForecastDataItem,
     ProgressEvent,
     RequestValidationError,
     SupportStatus,
     TimeModel,
+    TransportError,
 )
 from door.sources import ecmwf_opendata
 from door.sources.ecmwf_opendata import ECMWFOpenDataSource
@@ -185,7 +189,10 @@ def test_resolve_request_materializes_default_and_selects_inclusive_issues():
         )
     )
 
-    assert resolved.options == {"max_lead_hours": 144}
+    assert resolved.options == {
+        "max_lead_hours": 144,
+        "providers": ("ecmwf", "aws", "google", "azure"),
+    }
     assert resolved.resolution == 0.25
     assert ecmwf_opendata._issue_times(resolved.time) == (
         dt.datetime(2026, 12, 17, 6),
@@ -197,6 +204,12 @@ def test_resolve_request_materializes_default_and_selects_inclusive_issues():
 def test_resolve_request_rejects_invalid_max_lead_hours(value):
     with pytest.raises(RequestValidationError, match="positive multiple of 3"):
         ECMWFOpenDataSource().resolve_request(_request(options={"max_lead_hours": value}))
+
+
+@pytest.mark.parametrize("providers", [[], ["aws", "aws"], ["unknown"], ["aws", 1], "aws"])
+def test_invalid_providers_are_rejected_before_io(providers):
+    with pytest.raises(RequestValidationError, match="providers"):
+        ECMWFOpenDataSource().fetch(_request(options={"providers": providers}))
 
 
 def test_resolve_request_rejects_range_without_issue():
@@ -273,7 +286,7 @@ def test_fetch_is_lazy_groups_each_issue_and_yields_per_variable(monkeypatch):
         session = SimpleNamespace(close=lambda: operations.append("close"))
 
     client = Client()
-    monkeypatch.setattr(ecmwf_opendata, "_make_client", lambda: client)
+    monkeypatch.setattr(ecmwf_opendata, "_make_client", lambda _provider: client)
 
     def retrieve(_client, provider_request, target):
         operations.append((provider_request, target.name))
@@ -420,7 +433,7 @@ def test_dataset_representation_yields_one_ordered_dataset_per_issue(monkeypatch
     class Client:
         session = SimpleNamespace(close=lambda: None)
 
-    monkeypatch.setattr(ecmwf_opendata, "_make_client", Client)
+    monkeypatch.setattr(ecmwf_opendata, "_make_client", lambda _provider: Client())
     monkeypatch.setattr(
         ecmwf_opendata,
         "_retrieve_issue",
@@ -459,7 +472,7 @@ def test_fetch_translates_point_one_degree_resolution(monkeypatch):
     class Client:
         session = SimpleNamespace(close=lambda: None)
 
-    monkeypatch.setattr(ecmwf_opendata, "_make_client", Client)
+    monkeypatch.setattr(ecmwf_opendata, "_make_client", lambda _provider: Client())
 
     def retrieve(_client, provider_request, target):
         requests.append(provider_request)
@@ -498,7 +511,7 @@ def test_fetch_plans_derived_dependencies_and_records_provenance(monkeypatch):
     class Client:
         session = SimpleNamespace(close=lambda: None)
 
-    monkeypatch.setattr(ecmwf_opendata, "_make_client", Client)
+    monkeypatch.setattr(ecmwf_opendata, "_make_client", lambda _provider: Client())
 
     def retrieve(_client, provider_request, target):
         requests.append(provider_request)
@@ -542,7 +555,7 @@ def test_unpublished_issue_emits_one_event_and_continues(monkeypatch):
     class Client:
         session = SimpleNamespace(close=lambda: None)
 
-    monkeypatch.setattr(ecmwf_opendata, "_make_client", Client)
+    monkeypatch.setattr(ecmwf_opendata, "_make_client", lambda _provider: Client())
     calls = 0
 
     def retrieve(_client, _provider_request, _target):
@@ -559,7 +572,10 @@ def test_unpublished_issue_emits_one_event_and_continues(monkeypatch):
         lambda _path: _decoded_dataset(dt.datetime(2026, 12, 17, 6), (3,)),
     )
     result = ECMWFOpenDataSource().fetch(
-        _request(variables=("windspeed_10m_x",), options={"max_lead_hours": 3})
+        _request(
+            variables=("windspeed_10m_x",),
+            options={"max_lead_hours": 3, "providers": ["ecmwf"]},
+        )
     )
 
     with result:
@@ -574,6 +590,147 @@ def test_unpublished_issue_emits_one_event_and_continues(monkeypatch):
     assert result.events[2].code == "asset_retrieval_started"
     assert isinstance(result.events[3], ProgressEvent)
     assert result.events[3].code == "assets_retrieved"
+
+
+def _http_error(status):
+    response = requests.Response()
+    response.status_code = status
+    return requests.HTTPError(response=response)
+
+
+def test_default_mirrors_fall_back_in_order_and_restart_for_each_issue(monkeypatch):
+    attempts = []
+    closed = []
+    paths = []
+    grib = b"GRIB" + bytes(12) + b"7777"
+
+    def make_client(provider):
+        def retrieve(*, request, target):
+            path = Path(target)
+            attempts.append((request["time"], provider))
+            paths.append(path)
+            if request["time"] == 0:
+                if provider == "ecmwf":
+                    raise _http_error(404)
+                if provider == "aws":
+                    path.with_suffix(".download").write_bytes(b"partial")
+                    raise requests.Timeout()
+                if provider == "google":
+                    path.write_bytes(grib[:-4])
+                    return SimpleNamespace(size=len(grib))
+            path.write_bytes(grib)
+            url = "https://data.example/run.grib2?sig=example"
+            return SimpleNamespace(urls=((url, ((0, len(grib)),)),), size=len(grib))
+
+        return SimpleNamespace(
+            retrieve=retrieve,
+            session=SimpleNamespace(close=lambda: closed.append(provider)),
+        )
+
+    monkeypatch.setattr(ecmwf_opendata, "_make_client", make_client)
+
+    def open_grib(path):
+        issue = dt.datetime.strptime(path.stem.removeprefix("ifs-control-"), "%Y%m%d%H")
+        return _decoded_dataset(issue, (3,))
+
+    monkeypatch.setattr(ecmwf_opendata, "_open_grib", open_grib)
+    result = ECMWFOpenDataSource().fetch(
+        _request(variables=("windspeed_10m_x",), options={"max_lead_hours": 3})
+    )
+    with result:
+        items = list(result)
+        assert all(not path.parent.exists() for path in paths)
+
+    assert attempts == [(0, "ecmwf"), (0, "aws"), (0, "google"), (0, "azure"), (6, "ecmwf")]
+    assert closed == ["azure", "google", "aws", "ecmwf"]
+    assert [item.metadata["provider"] for item in items] == ["azure", "ecmwf"]
+    assert all(
+        item.metadata["provider_urls"] == ("https://data.example/run.grib2",) for item in items
+    )
+    assert [event.scope["provider"] for event in result.events if "provider" in event.scope] == [
+        "azure", "ecmwf",
+    ]
+    assert "sig=" not in repr(result.events)
+
+
+@pytest.mark.parametrize("aws_error", [404, 503])
+def test_mirror_exhaustion_distinguishes_absence_from_transport_error(monkeypatch, aws_error):
+    def make_client(provider):
+        def retrieve(**_kwargs):
+            raise _http_error(aws_error if provider == "aws" else 404)
+
+        return SimpleNamespace(retrieve=retrieve)
+
+    monkeypatch.setattr(ecmwf_opendata, "_make_client", make_client)
+    issue = dt.datetime(2026, 12, 17)
+    result = ECMWFOpenDataSource().fetch(
+        _request(
+            time=TimeRange(issue, issue),
+            options={"providers": ["aws", "google"]},
+        )
+    )
+    if aws_error == 404:
+        with result:
+            assert list(result) == []
+        assert result.events[-1].reason is AbsenceReason.NOT_PUBLISHED
+    else:
+        with result, pytest.raises(TransportError, match="technical failures: aws"):
+            list(result)
+        assert all(not hasattr(event, "reason") for event in result.events)
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected"),
+    [(PermissionError, TransportError), (ValueError, DataValidationError),
+     (DecodeError, DecodeError)],
+)
+def test_local_staging_and_content_errors_stop_fallback(monkeypatch, failure, expected):
+    attempts = []
+    grib = b"GRIB" + bytes(12) + b"7777"
+
+    def make_client(provider):
+        attempts.append(provider)
+
+        def retrieve(*, request, target):
+            if failure is not DecodeError:
+                raise failure("failed")
+            Path(target).write_bytes(grib)
+            return SimpleNamespace(size=len(grib))
+
+        return SimpleNamespace(retrieve=retrieve)
+
+    def open_grib(_path):
+        raise DecodeError("failed")
+
+    monkeypatch.setattr(ecmwf_opendata, "_make_client", make_client)
+    monkeypatch.setattr(ecmwf_opendata, "_open_grib", open_grib)
+    result = ECMWFOpenDataSource().fetch(_request())
+    with result, pytest.raises(expected):
+        list(result)
+    assert attempts == ["ecmwf"]
+
+
+def test_azure_client_bounds_and_scopes_token_requests(monkeypatch):
+    calls = []
+
+    def request(_session, method, url, **kwargs):
+        calls.append((method, url, kwargs))
+        response = requests.Response()
+        response.status_code = 200
+        response._content = b'{"token": "sig=example"}'
+        return response
+
+    monkeypatch.setattr(requests.Session, "request", request)
+    client = ecmwf_opendata._make_client("azure")
+    with client.session as session:
+        session.head(client.url + "/run.grib2", timeout=None)
+        session.get("https://data.example/public")
+    assert [method for method, _, _ in calls] == ["GET", "HEAD", "GET"]
+    assert all(kwargs["timeout"] == 60 for _, _, kwargs in calls)
+    assert calls[0][1].startswith("https://planetarycomputer.microsoft.com/")
+    assert calls[1][2]["params"] == "sig=example"
+    assert all("params" not in calls[index][2] for index in (0, 2))
+    assert "sig=" not in client.url
 
 
 def test_ecmwf_logging_is_suppressed_without_affecting_other_loggers(caplog):
@@ -647,7 +804,7 @@ def test_early_result_close_releases_client(monkeypatch):
     class Client:
         session = SimpleNamespace(close=lambda: closed.append(True))
 
-    monkeypatch.setattr(ecmwf_opendata, "_make_client", Client)
+    monkeypatch.setattr(ecmwf_opendata, "_make_client", lambda _provider: Client())
     monkeypatch.setattr(
         ecmwf_opendata,
         "_retrieve_issue",
@@ -974,7 +1131,7 @@ def test_latest_discovery_checks_each_cycle_with_effective_horizon(
             calls.append(request)
             return dt.datetime(2026, 12, 17, request["time"])
 
-    monkeypatch.setattr(ecmwf_opendata, "_make_client", Client)
+    monkeypatch.setattr(ecmwf_opendata, "_make_client", lambda _provider: Client())
 
     latest = ECMWFOpenDataSource().get_last_published_ts(_request(resolution=resolution))
 
@@ -1001,7 +1158,7 @@ def test_latest_discovery_deduplicates_derived_dependencies(monkeypatch):
             calls.append(request)
             return dt.datetime(2026, 12, 17, request["time"])
 
-    monkeypatch.setattr(ecmwf_opendata, "_make_client", Client)
+    monkeypatch.setattr(ecmwf_opendata, "_make_client", lambda _provider: Client())
 
     ECMWFOpenDataSource().get_last_published_ts(
         _request(
@@ -1015,3 +1172,34 @@ def test_latest_discovery_deduplicates_derived_dependencies(monkeypatch):
     )
 
     assert all(call["param"] == ["2t", "2d", "10u", "10v"] for call in calls)
+
+
+def test_latest_discovery_uses_ordered_subset_for_each_cycle(monkeypatch):
+    calls = []
+    closed = []
+
+    def make_client(provider):
+        def latest(*, request):
+            hour = request["time"]
+            calls.append((provider, hour))
+            if provider == "google" and hour == 12:
+                raise requests.Timeout()
+            if hour == 18:
+                raise ValueError("Cannot establish latest date for cycle")
+            return dt.datetime(2026, 12, 17, hour)
+
+        return SimpleNamespace(
+            latest=latest,
+            session=SimpleNamespace(close=lambda: closed.append(provider)),
+        )
+
+    monkeypatch.setattr(ecmwf_opendata, "_make_client", make_client)
+    request = _request(options={"providers": ["google", "aws"]})
+    assert ECMWFOpenDataSource().get_last_published_ts(request).start == dt.datetime(
+        2026, 12, 17, 12
+    )
+    assert calls == [
+        ("google", 0), ("google", 6), ("google", 12), ("aws", 12),
+        ("google", 18), ("aws", 18),
+    ]
+    assert closed == ["aws", "google"]

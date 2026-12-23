@@ -289,6 +289,22 @@ negative values and inconsistent interval bounds raise a validation error.
 When `variables` is omitted, the request selects every declared variable. Select
 variables explicitly when only a subset is needed.
 
+DOOR tries the ECMWF Open Data mirrors in the order `ecmwf`, `aws`, `google`, then
+`azure`. Set `options={"providers": ["aws", "google"]}` to use only those mirrors in
+that order. Use a non-empty list or tuple of unique provider names.
+
+Each issue starts with the first configured mirror. The next mirror is tried when an
+issue is unpublished, an HTTP or network request fails, or a staged download is
+obviously incomplete or fails the GRIB framing check. A local staging, decoding, or
+data validation error ends the request. If every selected mirror reports that the
+issue is unpublished, the result records an absence event. If the attempts include
+a technical failure and none succeeds, DOOR raises `TransportError`. A successful
+retrieval records the mirror in the `provider` item metadata and progress event.
+
+Availability discovery applies the same priority order to each UTC issue hour. It
+uses the latest issue advertised by the first mirror that finds one for that hour,
+then returns the most recent of those candidates.
+
 The Open Data client can remotely select GRIB messages by parameter and step but does
 not implement its `area` post-processing keyword. DOOR therefore downloads the selected
 global fields and crops them locally. Set `resolution` to `0.1` or `0.25`; omitting it

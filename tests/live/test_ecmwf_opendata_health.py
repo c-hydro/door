@@ -16,10 +16,10 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def _request(time_range):
+def _request(time_range, provider="ecmwf", variables=None):
     return DownloadRequest(
         product="ifs-control",
-        variables=(
+        variables=variables or (
             "precipitation",
             "temperature_2m",
             "solar_radiation_downwards",
@@ -30,19 +30,19 @@ def _request(time_range):
         ),
         time=time_range,
         bounds=BoundingBox(8, 38.5, 10, 41.5),
-        options={"max_lead_hours": 3},
+        options={"max_lead_hours": 3, "providers": [provider]},
     )
+
+
+def _recent_window():
+    now = dt.datetime.now(dt.UTC).replace(tzinfo=None, minute=0, second=0, microsecond=0)
+    return TimeRange(now, now + dt.timedelta(hours=6))
 
 
 def test_latest_issue_retrieves_and_decodes_every_variable_family():
     """Verify current availability, indexed GRIB retrieval, and decoded structure."""
     source = ECMWFOpenDataSource()
-    placeholder = TimeRange(
-        dt.datetime.now().replace(minute=0, second=0, microsecond=0),
-        dt.datetime.now().replace(minute=0, second=0, microsecond=0)
-        + dt.timedelta(hours=6),
-    )
-    latest = source.get_last_published_ts(_request(placeholder))
+    latest = source.get_last_published_ts(_request(_recent_window()))
     result = source.fetch(_request(TimeRange(latest.start, latest.start)))
 
     with result:
@@ -66,3 +66,19 @@ def test_latest_issue_retrieves_and_decodes_every_variable_family():
         (("windspeed_10m_x",), ("time", "lat", "lon"), 1, "m s**-1"),
         (("windspeed_10m_y",), ("time", "lat", "lon"), 1, "m s**-1"),
     ]
+
+
+@pytest.mark.parametrize("provider", ["aws", "google", "azure"])
+def test_cloud_mirror_discovers_and_decodes_one_surface_field(provider):
+    variables = ("temperature_2m",)
+    source = ECMWFOpenDataSource()
+    latest = source.get_last_published_ts(_request(_recent_window(), provider, variables))
+    result = source.fetch(_request(TimeRange(latest.start, latest.start), provider, variables))
+
+    with result:
+        (item,) = list(result)
+        assert item.identity.issue_time == latest.start
+        assert item.metadata["provider"] == provider
+        assert item.payload.dims == ("time", "lat", "lon")
+        assert item.payload.sizes["time"] == 1
+        assert item.payload.attrs["units"] == "C"

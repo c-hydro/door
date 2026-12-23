@@ -21,13 +21,13 @@ def test_latest_issue_runs_through_the_supported_public_facade():
         "product": "ifs-control",
         "variables": ["precipitation", "solar_radiation_downwards"],
         "bounds": [8.0, 38.5, 10.0, 41.5],
-        "options": {"max_lead_hours": 18},
+        "options": {"max_lead_hours": 18, "providers": ["aws", "ecmwf"]},
         "resolution": 0.1,
         "representation": "dataset",
     }
     downloader = DOORDownloader.from_options(options)
     source = downloader._resolve_data_source()
-    reference = dt.datetime.now().replace(microsecond=0)
+    reference = dt.datetime.now(dt.UTC).replace(tzinfo=None, microsecond=0)
     request = downloader.build_request(
         TimeRange(reference, reference + dt.timedelta(hours=6))
     )
@@ -55,6 +55,7 @@ def test_latest_issue_runs_through_the_supported_public_facade():
     assert item.identity.variables == tuple(options["variables"])
     assert item.identity.lead_time == dt.timedelta(hours=3)
     assert item.identity.resolution == 0.1
+    assert item.metadata["provider"] in options["options"]["providers"]
     assert variables == item.identity.variables
     assert all(dims == ("time", "lat", "lon") for dims in dimensions)
     assert time_size == 6
