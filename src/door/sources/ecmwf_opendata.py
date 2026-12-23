@@ -43,7 +43,6 @@ from door.utils.io import open_grib
 from door.utils.logging import silence_package_logging
 from door.utils.meteorology import (
     decumulate,
-    lead_interval_hours,
     relative_humidity_from_dewpoint,
 )
 from door.utils.planning import ordered_dependencies
@@ -64,9 +63,6 @@ _SHORT_CYCLE_MAX_LEAD_HOURS = 90
 _CLIENT_MAXIMUM_RETRIES = 3
 _CLIENT_RETRY_AFTER_SECONDS = 5
 _HTTP_TIMEOUT_SECONDS = 60
-_NEGATIVE_INCREMENT_TOLERANCE = 0.01
-
-
 @dataclass(frozen=True, slots=True)
 class _Variable:
     """Describe one public variable and its decoded dependencies."""
@@ -227,6 +223,19 @@ class ECMWFOpenDataSource(DataSource):
                     )
                 )
 
+                accumulated_fields = tuple(
+                    dict.fromkeys(
+                        _VARIABLES[variable].decoded_fields[0]
+                        for variable in request.variables
+                        if _VARIABLES[variable].transformation
+                        in {"precipitation", "radiation"}
+                    )
+                )
+                accumulation_metadata = (
+                    _accumulation_metadata(target, accumulated_fields, steps)
+                    if accumulated_fields
+                    else {}
+                )
                 dataset = _open_grib(target)
                 with closing(dataset):
                     arrays = _normalize_run(
@@ -236,6 +245,7 @@ class ECMWFOpenDataSource(DataSource):
                         steps,
                         request.bounds,
                         output_crs,
+                        accumulation_metadata=accumulation_metadata,
                     )
                 provider_urls = _retrieval_urls(retrieval)
                 common_metadata = {
@@ -438,6 +448,74 @@ def _open_grib(path: Path) -> xr.Dataset:
     return open_grib(path, source_name="ECMWF")
 
 
+def _accumulation_metadata(
+    path: Path,
+    fields: Sequence[str],
+    steps: Sequence[int],
+) -> dict[str, tuple[tuple[int, int, float], ...]]:
+    """Read temporal bounds and packing errors for accumulated fields."""
+    try:
+        import eccodes
+
+        requested = set(fields)
+        metadata: dict[str, dict[int, tuple[int, int, float]]] = {
+            field: {} for field in fields
+        }
+        with path.open("rb") as stream:
+            while message := eccodes.codes_grib_new_from_file(stream):
+                try:
+                    field = eccodes.codes_get(message, "shortName")
+                    if field not in requested:
+                        continue
+                    if eccodes.codes_get(message, "stepType") != "accum":
+                        raise DecodeError(
+                            f"ECMWF GRIB field '{field}' is not accumulated"
+                        )
+                    start_step = eccodes.codes_get_long(message, "startStep")
+                    end_step = eccodes.codes_get_long(message, "endStep")
+                    if end_step not in steps:
+                        continue
+                    if end_step in metadata[field]:
+                        raise DecodeError(
+                            f"ECMWF GRIB contains duplicate '{field}' lead {end_step}"
+                        )
+                    packing_error = eccodes.codes_get_double(message, "packingError")
+                    if (
+                        start_step < 0
+                        or end_step <= start_step
+                        or not np.isfinite(packing_error)
+                        or packing_error < 0
+                    ):
+                        raise DecodeError(
+                            f"ECMWF GRIB has invalid '{field}' accumulation metadata "
+                            f"at lead {end_step}"
+                        )
+                    metadata[field][end_step] = (
+                        start_step,
+                        end_step,
+                        packing_error,
+                    )
+                finally:
+                    eccodes.codes_release(message)
+    except ModuleNotFoundError:
+        raise
+    except DecodeError:
+        raise
+    except Exception as error:
+        raise DecodeError(
+            f"unable to decode ECMWF accumulation metadata: {path.name}"
+        ) from error
+
+    result = {}
+    for field in fields:
+        missing = [step for step in steps if step not in metadata[field]]
+        if missing:
+            values = ", ".join(str(step) for step in missing)
+            raise DecodeError(f"ECMWF GRIB field '{field}' is missing leads: {values}")
+        result[field] = tuple(metadata[field][step] for step in steps)
+    return result
+
+
 def _normalize_run(
     dataset: xr.Dataset,
     variables: Sequence[str],
@@ -445,6 +523,11 @@ def _normalize_run(
     steps: Sequence[int],
     bounds: BoundingBox,
     output_crs: str,
+    *,
+    accumulation_metadata: Mapping[
+        str,
+        Sequence[tuple[int, int, float]],
+    ] | None = None,
 ) -> dict[str, xr.DataArray]:
     """Validate and detach every requested variable from a decoded run."""
     expected_times = tuple(issue_time + dt.timedelta(hours=step) for step in steps)
@@ -469,8 +552,8 @@ def _normalize_run(
             variable,
             _VARIABLES[variable],
             decoded,
-            issue_time,
             output_crs,
+            accumulation_metadata,
         )
         for variable in variables
     }
@@ -480,8 +563,11 @@ def _transform_variable(
     variable: str,
     specification: _Variable,
     decoded: Mapping[str, xr.DataArray],
-    issue_time: dt.datetime,
     output_crs: str,
+    accumulation_metadata: Mapping[
+        str,
+        Sequence[tuple[int, int, float]],
+    ] | None,
 ) -> xr.DataArray:
     """Build one public output from normalized decoded fields."""
     fields = [decoded[name] for name in specification.decoded_fields]
@@ -507,16 +593,29 @@ def _transform_variable(
         output.attrs["units"] = "m s-1"
     elif transformation == "precipitation":
         _require_units(fields[0], {"m"}, variable)
-        output = _validate_increments(decumulate(fields[0]) * 1000.0, variable)
+        output = _normalize_accumulated_field(
+            fields[0],
+            variable,
+            _field_accumulation_metadata(
+                accumulation_metadata,
+                specification.decoded_fields[0],
+                variable,
+            ),
+            scale=1000.0,
+        )
         output.attrs["units"] = "mm"
     elif transformation == "radiation":
         _require_units(fields[0], {"J m**-2", "J m-2"}, variable)
-        intervals = xr.DataArray(
-            lead_interval_hours(fields[0].time.values, issue_time) * 3600.0,
-            coords={"time": fields[0].time},
-            dims=("time",),
+        output = _normalize_accumulated_field(
+            fields[0],
+            variable,
+            _field_accumulation_metadata(
+                accumulation_metadata,
+                specification.decoded_fields[0],
+                variable,
+            ),
+            as_rate=True,
         )
-        output = _validate_increments(decumulate(fields[0]) / intervals, variable)
         output.attrs["units"] = "W m-2"
     else:  # pragma: no cover - specifications are module-owned constants
         raise RuntimeError(f"unknown ECMWF transformation: {transformation}")
@@ -535,15 +634,90 @@ def _require_units(
         raise DataValidationError(f"ECMWF field for '{variable}' has unsupported units {units!r}")
 
 
-def _validate_increments(array: xr.DataArray, variable: str) -> xr.DataArray:
-    """Normalize rounding noise and reject material negative increments."""
-    at_boundary = np.isclose(
-        array,
-        -_NEGATIVE_INCREMENT_TOLERANCE,
-        rtol=0,
-        atol=1e-12,
+def _field_accumulation_metadata(
+    metadata: Mapping[str, Sequence[tuple[int, int, float]]] | None,
+    field: str,
+    variable: str,
+) -> Sequence[tuple[int, int, float]]:
+    """Return required accumulation metadata for one decoded field."""
+    if metadata is None or field not in metadata:
+        raise DataValidationError(
+            f"ECMWF accumulation metadata is missing for '{variable}'"
+        )
+    return metadata[field]
+
+
+def _normalize_accumulated_field(
+    array: xr.DataArray,
+    variable: str,
+    metadata: Sequence[tuple[int, int, float]],
+    *,
+    scale: float = 1.0,
+    as_rate: bool = False,
+) -> xr.DataArray:
+    """Normalize one accumulated field using its encoded temporal bounds."""
+    if len(metadata) != array.sizes["time"]:
+        raise DataValidationError(
+            f"ECMWF accumulation metadata does not match '{variable}' leads"
+        )
+    values = np.asarray(metadata, dtype=float)
+    starts, ends, packing_errors = values.T
+    if (
+        not np.isfinite(values).all()
+        or np.any(starts < 0)
+        or np.any(ends <= starts)
+        or np.any(packing_errors < 0)
+    ):
+        raise DataValidationError(
+            f"ECMWF accumulation metadata is invalid for '{variable}'"
+        )
+
+    if np.all(starts == 0):
+        increments = decumulate(array)
+        previous_errors = np.concatenate(([0.0], packing_errors[:-1]))
+        increment_errors = packing_errors + previous_errors
+        durations = np.diff(np.concatenate(([0.0], ends)))
+    elif starts[0] == 0 and np.array_equal(starts[1:], ends[:-1]):
+        increments = array.copy(deep=False)
+        increment_errors = packing_errors
+        durations = ends - starts
+    else:
+        raise DataValidationError(
+            f"ECMWF has inconsistent accumulation intervals for '{variable}'"
+        )
+    if np.any(durations <= 0):
+        raise DataValidationError(
+            f"ECMWF accumulation intervals are invalid for '{variable}'"
+        )
+
+    conversion = np.full(len(metadata), scale, dtype=float)
+    if as_rate:
+        conversion /= durations * 3600.0
+    conversion_array = xr.DataArray(
+        conversion,
+        coords={"time": array.time},
+        dims=("time",),
     )
-    if bool(((array < -_NEGATIVE_INCREMENT_TOLERANCE) & ~at_boundary).any()):
+    tolerance = xr.DataArray(
+        increment_errors * np.abs(conversion),
+        coords={"time": array.time},
+        dims=("time",),
+    )
+    return _validate_increments(
+        increments * conversion_array,
+        variable,
+        tolerance,
+    )
+
+
+def _validate_increments(
+    array: xr.DataArray,
+    variable: str,
+    tolerance: float | xr.DataArray,
+) -> xr.DataArray:
+    """Normalize rounding noise and reject material negative increments."""
+    at_boundary = abs(array + tolerance) <= 1e-12
+    if bool(((array < -tolerance) & ~at_boundary).any()):
         raise DataValidationError(
             f"ECMWF cumulative field for '{variable}' has a negative increment"
         )

@@ -29,7 +29,8 @@ def _decoded_run(issue_time):
     return xr.Dataset(
         {
             "tp": xr.DataArray(
-                np.array([0.001, 0.003]).reshape(2, 1, 1) * np.ones(shape),
+                np.array([0.00042724609375, 0.0003662109375]).reshape(2, 1, 1)
+                * np.ones(shape),
                 dims=("step", "latitude", "longitude"),
                 coords=coordinates,
                 attrs={"units": "m"},
@@ -39,6 +40,12 @@ def _decoded_run(issue_time):
                 dims=("step", "latitude", "longitude"),
                 coords=coordinates,
                 attrs={"units": "K"},
+            ),
+            "ssrd": xr.DataArray(
+                np.array([10800.0, 21600.0]).reshape(2, 1, 1) * np.ones(shape),
+                dims=("step", "latitude", "longitude"),
+                coords=coordinates,
+                attrs={"units": "J m**-2"},
             ),
             "u10": xr.DataArray(
                 np.full(shape, 3.0),
@@ -62,7 +69,12 @@ def test_documented_facade_request_retrieves_one_normalized_forecast_run(
     request_options = {
         "source": "ecmwf-opendata",
         "product": "ifs-control",
-        "variables": ["precipitation", "temperature_2m", "windspeed_10m"],
+        "variables": [
+            "precipitation",
+            "temperature_2m",
+            "windspeed_10m",
+            "solar_radiation_downwards",
+        ],
         "bounds": [8.0, 38.5, 10.0, 41.5],
         "options": {"max_lead_hours": 6},
         "resolution": 0.1,
@@ -78,6 +90,17 @@ def test_documented_facade_request_retrieves_one_normalized_forecast_run(
 
     monkeypatch.setattr(ecmwf_opendata, "_retrieve_issue", retrieve)
     monkeypatch.setattr(ecmwf_opendata, "_open_grib", lambda _path: _decoded_run(issue_time))
+    monkeypatch.setattr(
+        ecmwf_opendata,
+        "_accumulation_metadata",
+        lambda _path, _fields, _steps: {
+            "tp": (
+                (0, 3, 0.000030517578125),
+                (0, 6, 0.00006103515625),
+            ),
+            "ssrd": ((0, 3, 0.0), (0, 6, 0.0)),
+        },
+    )
 
     downloader = DOORDownloader.from_options(request_options)
     result = downloader.fetch(TimeRange(issue_time, issue_time))
@@ -91,12 +114,15 @@ def test_documented_facade_request_retrieves_one_normalized_forecast_run(
             array.rio.crs.to_epsg() for array in item.payload.values()
         )
         payload_is_finite = np.isfinite(item.payload.to_array().values).all()
+        precipitation = item.payload["precipitation"][:, 0, 0].values.tolist()
+        radiation = item.payload["solar_radiation_downwards"][:, 0, 0].values.tolist()
 
     assert item.identity.issue_time == issue_time
     assert item.identity.variables == (
         "precipitation",
         "temperature_2m",
         "windspeed_10m",
+        "solar_radiation_downwards",
     )
     assert item.identity.lead_time == dt.timedelta(hours=3)
     assert item.identity.resolution == 0.1
@@ -104,3 +130,5 @@ def test_documented_facade_request_retrieves_one_normalized_forecast_run(
     assert all(dims == ("time", "lat", "lon") for dims in payload_dimensions)
     assert all(crs == 4326 for crs in payload_crs)
     assert payload_is_finite
+    assert precipitation == [0.42724609375, 0.0]
+    assert radiation == [1.0, 1.0]

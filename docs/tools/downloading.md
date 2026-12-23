@@ -277,6 +277,15 @@ is derived from 2 m temperature and dew point, while combined wind speed is
 derived from its U and V components. These transformations do not change the
 three-hour output cadence.
 
+For precipitation (`tp`) and downward solar radiation (`ssrd`), DOOR uses the
+interval bounds encoded in the GRIB messages. It differences fields accumulated
+from the forecast start, but uses already accumulated, contiguous intervals
+directly. Radiation energy is divided by the interval duration in seconds to
+obtain the mean flux. Negative interval values are set to zero only within the
+GRIB packing uncertainty: the sum of both messages' packing errors when
+differencing, or the individual message's packing error otherwise. Larger
+negative values and inconsistent interval bounds raise a validation error.
+
 When `variables` is omitted, the request selects every declared variable. Select
 variables explicitly when only a subset is needed.
 

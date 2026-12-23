@@ -19,10 +19,10 @@ def test_latest_issue_runs_through_the_supported_public_facade():
     options = {
         "source": "ecmwf-opendata",
         "product": "ifs-control",
-        "variables": ["temperature_2m"],
+        "variables": ["precipitation", "solar_radiation_downwards"],
         "bounds": [8.0, 38.5, 10.0, 41.5],
-        "options": {"max_lead_hours": 3},
-        "resolution": 0.25,
+        "options": {"max_lead_hours": 18},
+        "resolution": 0.1,
         "representation": "dataset",
     }
     downloader = DOORDownloader.from_options(options)
@@ -46,12 +46,18 @@ def test_latest_issue_runs_through_the_supported_public_facade():
         has_finite_values = tuple(
             np.isfinite(array.values).any() for array in item.payload.values()
         )
+        has_only_non_negative_values = tuple(
+            (array.values >= 0).all() for array in item.payload.values()
+        )
+        time_size = item.payload.sizes["time"]
 
     assert item.identity.issue_time == latest.start
     assert item.identity.variables == tuple(options["variables"])
     assert item.identity.lead_time == dt.timedelta(hours=3)
-    assert item.identity.resolution == 0.25
+    assert item.identity.resolution == 0.1
     assert variables == item.identity.variables
     assert all(dims == ("time", "lat", "lon") for dims in dimensions)
+    assert time_size == 6
     assert all(crs == 4326 for crs in coordinate_systems)
     assert all(has_finite_values)
+    assert all(has_only_non_negative_values)

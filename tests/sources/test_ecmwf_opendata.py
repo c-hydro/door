@@ -108,7 +108,7 @@ def _write_grib_fixture(path):
     import eccodes
 
     with path.open("wb") as stream:
-        for parameter in ("10u", "10v", "2t", "tp"):
+        for parameter in ("10u", "10v", "2t", "tp", "ssrd"):
             for step in (3, 6):
                 message = eccodes.codes_grib_new_from_samples("regular_ll_sfc_grib2")
                 try:
@@ -128,7 +128,16 @@ def _write_grib_fixture(path):
                     }
                     for key, value in settings.items():
                         eccodes.codes_set(message, key, value)
-                    eccodes.codes_set_values(message, [float(step)] * 9)
+                    if parameter in {"tp", "ssrd"}:
+                        eccodes.codes_set(message, "stepRange", f"0-{step}")
+                        eccodes.codes_set(message, "packingType", "grid_ccsds")
+                        eccodes.codes_set(message, "bitsPerValue", 12)
+                    values = (
+                        [0.0, 0.0001, 0.0002, 0.0003, 0.0004, 0.0005, 0.0006, 0.0007, 0.5]
+                        if parameter in {"tp", "ssrd"}
+                        else [float(step)] * 9
+                    )
+                    eccodes.codes_set_values(message, values)
                     eccodes.codes_write(message, stream)
                 finally:
                     eccodes.codes_release(message)
@@ -681,6 +690,10 @@ def test_normalization_transforms_all_new_variables():
         (3, 6),
         BoundingBox(-1, -1, 1, 1),
         "EPSG:4326",
+        accumulation_metadata={
+            "tp": ((0, 3, 0.0), (0, 6, 0.0)),
+            "ssrd": ((0, 3, 0.0), (0, 6, 0.0)),
+        },
     )
 
     assert tuple(arrays) == variables
@@ -698,11 +711,19 @@ def test_normalization_transforms_all_new_variables():
 
 
 @pytest.mark.parametrize(
-    ("cumulative_metres", "expected"),
-    [([-0.00001, 0.00099], [0.0, 1.0]), ([0.001, 0.00099], [1.0, 0.0])],
+    ("cumulative_metres", "packing_errors", "expected"),
+    [
+        ([-0.00001, 0.00099], [0.00001, 0.00001], [0.0, 1.0]),
+        ([0.001, 0.00092], [0.00004, 0.00004], [1.0, 0.0]),
+        (
+            [0.00042724609375, 0.0003662109375],
+            [0.000030517578125, 0.00006103515625],
+            [0.42724609375, 0.0],
+        ),
+    ],
 )
 def test_precipitation_normalizes_negative_increments_through_tolerance(
-    cumulative_metres, expected
+    cumulative_metres, packing_errors, expected
 ):
     issue = dt.datetime(2026, 12, 17)
     dataset = _decoded_dataset(issue, (3, 6), include_derived=True)
@@ -715,6 +736,12 @@ def test_precipitation_normalizes_negative_increments_through_tolerance(
         (3, 6),
         BoundingBox(-1, -1, 1, 1),
         "EPSG:4326",
+        accumulation_metadata={
+            "tp": (
+                (0, 3, packing_errors[0]),
+                (0, 6, packing_errors[1]),
+            )
+        },
     )
 
     assert arrays["precipitation"][:, 0, 0].values.tolist() == pytest.approx(expected)
@@ -723,7 +750,7 @@ def test_precipitation_normalizes_negative_increments_through_tolerance(
 def test_precipitation_rejects_negative_increment_below_tolerance():
     issue = dt.datetime(2026, 12, 17)
     dataset = _decoded_dataset(issue, (3, 6), include_derived=True)
-    dataset["tp"][:] = np.asarray([0.001, 0.00098]).reshape(2, 1, 1)
+    dataset["tp"][:] = np.asarray([0.001, 0.000919]).reshape(2, 1, 1)
 
     with pytest.raises(DataValidationError, match="negative increment"):
         ecmwf_opendata._normalize_run(
@@ -733,41 +760,90 @@ def test_precipitation_rejects_negative_increment_below_tolerance():
             (3, 6),
             BoundingBox(-1, -1, 1, 1),
             "EPSG:4326",
+            accumulation_metadata={
+                "tp": ((0, 3, 0.00004), (0, 6, 0.00004))
+            },
         )
 
 
-@pytest.mark.parametrize(
-    ("cumulative_joules", "raises"),
-    [([-108.0, 10692.0], False), ([-108.0001, 10691.9999], True)],
-)
-def test_solar_radiation_applies_negative_flux_tolerance(cumulative_joules, raises):
+@pytest.mark.parametrize("packing_errors", [(16384.0, 16384.0), (16384.0, 32768.0)])
+def test_solar_radiation_normalizes_cumulative_packing_artifact(packing_errors):
     issue = dt.datetime(2026, 12, 17)
     dataset = _decoded_dataset(issue, (3, 6), include_derived=True)
-    dataset["ssrd"][:] = np.asarray(cumulative_joules).reshape(2, 1, 1)
+    dataset["ssrd"][:] = np.asarray([100000.0, 67232.0]).reshape(2, 1, 1)
 
-    if raises:
-        with pytest.raises(DataValidationError, match="negative increment"):
-            ecmwf_opendata._normalize_run(
-                dataset,
-                ("solar_radiation_downwards",),
-                issue,
-                (3, 6),
-                BoundingBox(-1, -1, 1, 1),
-                "EPSG:4326",
-            )
-    else:
-        arrays = ecmwf_opendata._normalize_run(
+    arrays = ecmwf_opendata._normalize_run(
+        dataset,
+        ("solar_radiation_downwards",),
+        issue,
+        (3, 6),
+        BoundingBox(-1, -1, 1, 1),
+        "EPSG:4326",
+        accumulation_metadata={
+            "ssrd": ((0, 3, packing_errors[0]), (0, 6, packing_errors[1]))
+        },
+    )
+
+    assert arrays["solar_radiation_downwards"][:, 0, 0].values.tolist() == pytest.approx(
+        [9.2592592593, 0.0]
+    )
+
+
+def test_solar_radiation_rejects_decrement_beyond_packing_uncertainty():
+    issue = dt.datetime(2026, 12, 17)
+    dataset = _decoded_dataset(issue, (3, 6), include_derived=True)
+    dataset["ssrd"][:] = np.asarray([100000.0, 67231.0]).reshape(2, 1, 1)
+
+    with pytest.raises(DataValidationError, match="negative increment"):
+        ecmwf_opendata._normalize_run(
             dataset,
             ("solar_radiation_downwards",),
             issue,
             (3, 6),
             BoundingBox(-1, -1, 1, 1),
             "EPSG:4326",
+            accumulation_metadata={
+                "ssrd": ((0, 3, 16384.0), (0, 6, 16384.0))
+            },
         )
-        assert arrays["solar_radiation_downwards"][:, 0, 0].values.tolist() == [
-            0.0,
-            1.0,
-        ]
+
+
+def test_solar_radiation_uses_fixed_interval_accumulations_without_subtracting():
+    issue = dt.datetime(2026, 12, 17)
+    dataset = _decoded_dataset(issue, (3, 6), include_derived=True)
+    dataset["ssrd"][:] = np.asarray([10800.0, 21600.0]).reshape(2, 1, 1)
+
+    arrays = ecmwf_opendata._normalize_run(
+        dataset,
+        ("solar_radiation_downwards",),
+        issue,
+        (3, 6),
+        BoundingBox(-1, -1, 1, 1),
+        "EPSG:4326",
+        accumulation_metadata={"ssrd": ((0, 3, 0.0), (3, 6, 0.0))},
+    )
+
+    assert arrays["solar_radiation_downwards"][:, 0, 0].values.tolist() == pytest.approx(
+        [1.0, 2.0]
+    )
+
+
+def test_solar_radiation_rejects_mixed_accumulation_conventions():
+    issue = dt.datetime(2026, 12, 17)
+    dataset = _decoded_dataset(issue, (3, 6, 9), include_derived=True)
+
+    with pytest.raises(DataValidationError, match="inconsistent accumulation intervals"):
+        ecmwf_opendata._normalize_run(
+            dataset,
+            ("solar_radiation_downwards",),
+            issue,
+            (3, 6, 9),
+            BoundingBox(-1, -1, 1, 1),
+            "EPSG:4326",
+            accumulation_metadata={
+                "ssrd": ((0, 3, 0.0), (0, 6, 0.0), (6, 9, 0.0))
+            },
+        )
 
 
 def test_transformation_rejects_unsupported_provider_units():
@@ -789,6 +865,11 @@ def test_transformation_rejects_unsupported_provider_units():
 def test_real_cfgrib_fixture_decodes_and_normalizes(tmp_path):
     path = tmp_path / "run.grib2"
     _write_grib_fixture(path)
+    accumulation_metadata = ecmwf_opendata._accumulation_metadata(
+        path,
+        ("tp", "ssrd"),
+        (3, 6),
+    )
 
     with ecmwf_opendata._open_grib(path) as dataset:
         arrays = ecmwf_opendata._normalize_run(
@@ -798,11 +879,13 @@ def test_real_cfgrib_fixture_decodes_and_normalizes(tmp_path):
                 "windspeed_10m_y",
                 "temperature_2m",
                 "precipitation",
+                "solar_radiation_downwards",
             ),
             dt.datetime(2026, 12, 17),
             (3, 6),
             BoundingBox(-1, -1, 1, 1),
             "EPSG:4326",
+            accumulation_metadata=accumulation_metadata,
         )
 
     assert tuple(arrays) == (
@@ -810,6 +893,7 @@ def test_real_cfgrib_fixture_decodes_and_normalizes(tmp_path):
         "windspeed_10m_y",
         "temperature_2m",
         "precipitation",
+        "solar_radiation_downwards",
     )
     assert arrays["windspeed_10m_x"].dims == ("time", "lat", "lon")
     assert arrays["windspeed_10m_x"].shape == (2, 3, 3)
@@ -824,7 +908,18 @@ def test_real_cfgrib_fixture_decodes_and_normalizes(tmp_path):
         -270.15
     )
     assert arrays["precipitation"].attrs["units"] == "mm"
-    assert arrays["precipitation"][:, 0, 0].values.tolist() == pytest.approx([3000, 3000])
+    np.testing.assert_allclose(
+        accumulation_metadata["tp"],
+        ((0, 3, 0.0001220703125), (0, 6, 0.0001220703125)),
+    )
+    np.testing.assert_allclose(
+        accumulation_metadata["ssrd"],
+        ((0, 3, 0.0001220703125), (0, 6, 0.0001220703125)),
+    )
+    assert (arrays["precipitation"].isel(time=0).values >= 0).all()
+    assert (arrays["precipitation"].isel(time=1).values == 0).all()
+    assert (arrays["solar_radiation_downwards"].isel(time=0).values >= 0).all()
+    assert (arrays["solar_radiation_downwards"].isel(time=1).values == 0).all()
 
 
 def test_open_grib_closes_every_group_when_merge_fails(monkeypatch, tmp_path):
